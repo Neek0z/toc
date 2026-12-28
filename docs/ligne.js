@@ -1,6 +1,7 @@
 // Lien avec le serveur : appels, signal temps réel et vérification régulière en secours.
 import { SUPABASE_URL, SUPABASE_CLE } from './config.js';
 import { VERSION } from './regles.js';
+import { mettreAJour } from './maj.js';
 export const disponible = /^https?:\/\/.+/.test(SUPABASE_URL) && SUPABASE_CLE.length > 20;
 const lire = () => { try { return JSON.parse(localStorage.getItem('toc-ligne')); } catch { return null; } };
 const garder = s => { L.session = s; try { s ? localStorage.setItem('toc-ligne', JSON.stringify(s)) : localStorage.removeItem('toc-ligne'); } catch {} };
@@ -14,7 +15,7 @@ async function appeler(action, d = {}) {
   } catch { lien(true); throw Object.assign(new Error('Pas de connexion, réessaie'), { reseau: true }); }
   lien(false); if (/mis à jour/.test(x.erreur || '')) recharger(); if (!r.ok || x.erreur) throw new Error(x.erreur || 'Le serveur ne répond pas correctement'); return x;
 }
-function recharger() { try { if (Date.now() - (+sessionStorage.getItem('toc-maj') || 0) < 60000) return; sessionStorage.setItem('toc-maj', Date.now()); location.reload(); } catch {} } // nouvelles règles côté serveur
+function recharger() { try { if (Date.now() - (+sessionStorage.getItem('toc-maj') || 0) < 60000) return; sessionStorage.setItem('toc-maj', Date.now()); mettreAJour().catch(() => {}); } catch {} } // nouvelles règles côté serveur
 const lien = p => { if (L.perdu !== p) { L.perdu = p; L.surLien(p); } };
 function recevoir(v) {
   if (!v || (L.vue && L.vue.code === v.code && v.version < L.vue.version)) return; // réponse en retard : on l'ignore

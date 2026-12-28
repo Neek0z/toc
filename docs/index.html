@@ -35,7 +35,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 <style>
 #accueil{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;align-items:center}
 #accueil>*{pointer-events:auto;width:100%;max-width:520px}
-#titre{position:relative}#titre #version{display:block;position:absolute;top:calc(18px + env(safe-area-inset-top));right:20px;margin:0;font-size:14px}
+#titre{position:relative}#edition{position:absolute;top:calc(8px + env(safe-area-inset-top));right:20px;height:44px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}#version{text-shadow:0 1px 6px var(--nuit)}#maj{pointer-events:auto;height:44px;padding:0 16px;border-radius:22px;background:var(--accent);color:var(--sur);font-size:15px;font-weight:700;box-shadow:0 2px 10px #0006}#maj[hidden]{display:none}
 #titre{padding:calc(18px + env(safe-area-inset-top)) 20px 0;pointer-events:none!important}#titre p{margin:4px 0 0;font-size:17px;font-weight:600;text-shadow:0 1px 6px var(--nuit)}#titre h1{color:var(--accent)}
 #choix{padding:16px 20px calc(18px + env(safe-area-inset-bottom));background:var(--panneau);border-radius:26px 26px 0 0;display:grid;gap:12px}
 #biomes{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
@@ -59,7 +59,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 @media(max-height:680px){#choix{gap:9px;padding:12px 20px calc(12px + env(safe-area-inset-bottom))}#titre h1{font-size:44px}#titre p{display:none}#titre{padding-top:calc(12px + env(safe-area-inset-top))}#equipe img{width:42px;height:42px}.gros,.creux{height:48px}}
 </style>
 <section id="accueil">
-  <div id="titre"><h1>Toc</h1><p id="mot"></p><p id="version"></p></div>
+  <div id="titre"><h1>Toc</h1><p id="mot"></p><div id="edition"><span id="version"></span><button id="maj" hidden>Mettre à jour</button></div></div>
   <div id="choix">
     <div id="biomes" role="group" aria-label="Biome"></div>
     <div class="seg" id="mode" role="group" aria-label="Façon de jouer"><button id="solo">Solo</button><button id="ensemble">Un téléphone</button><button id="distance">En ligne</button></div>

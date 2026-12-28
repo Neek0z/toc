@@ -44,7 +44,7 @@ npm test
 npm run serveur
 ```
 
-L'accueil affiche `VERSION.MISE_A_JOUR` : ajoute 1 à `MISE_A_JOUR` (`docs/app.js`) à chaque mise en ligne.
+À chaque mise en ligne, augmente `EDITION` dans `docs/version.js` : c'est le numéro de l'accueil, et c'est ce qui fait apparaître le bouton « Mettre à jour » sur les téléphones en retard. Son premier chiffre est `VERSION`.
 
 Quand les règles changent, augmente aussi `VERSION` dans `docs/regles.js` : les téléphones encore ouverts sur les anciennes règles se rechargent seuls. Puis redéploie la fonction et envoie le site : les deux doivent toujours avoir les mêmes règles. Les parties en cours peuvent être perdues si le nombre de trous change.
 

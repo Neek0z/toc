@@ -1,5 +1,7 @@
 // Déroulement : accueil, partie, menu. Relie le moteur (règles), la scène (3D) et les sons.
-import { JOUEURS, REGLES, VERSION } from './regles.js';
+import { JOUEURS, REGLES } from './regles.js';
+import { EDITION } from './version.js';
+import { nouvelleVersion, mettreAJour } from './maj.js';
 import { nouvelle, analyser, jouer, choisir, choisirDon, donner, nbDons, bouger, partenaire, equipePossible } from './moteur.js';
 import { BIOMES } from './biomes.js';
 import { creerScene, SUITS } from './scene.js';
@@ -7,8 +9,11 @@ import { PIONS, formeValide } from './pions.js';
 import { L, disponible, creer, rejoindre, agir, rafraichir, reprendre, quitter, oublier, fermer, attendreQue, oublierAttentes } from './ligne.js';
 import { reveiller, jouerSon, activer, choisirAmbiance } from './sons.js';
 const $ = i => document.getElementById(i), attente = ms => new Promise(r => setTimeout(r, ms));
-const MISE_A_JOUR = 1; // +1 à chaque mise en ligne, 0 quand VERSION (les règles) augmente
-$('version').textContent = `Version ${VERSION}.${MISE_A_JOUR}`;
+$('version').textContent = 'Version ' + EDITION;
+// Bouton « Mettre à jour » : vérifié au lancement, au retour dans le jeu, puis toutes les 5 minutes
+let verifie = 0; const verifierVersion = async () => { if (document.hidden || !$('maj').hidden || Date.now() - verifie < 15000) return; verifie = Date.now(); if (await nouvelleVersion()) $('maj').hidden = false; };
+$('maj').onclick = async () => { const b = $('maj'); b.disabled = true; b.textContent = 'Un instant…'; try { await mettreAJour(); } catch { b.disabled = false; b.textContent = 'Réessayer'; } };
+document.addEventListener('visibilitychange', verifierVersion); addEventListener('online', verifierVersion); setInterval(verifierVersion, 300000); setTimeout(verifierVersion, 1500);
 const VITESSES = [['Lente', 2, '×½'], ['Normale', 1, '×1'], ['Rapide', .5, '×2'], ['Éclair', .16, '×6']];
 const lire = (k, d) => { try { return JSON.parse(localStorage.getItem('toc-' + k)) ?? d; } catch { return d; } }, garder = (k, v) => { try { localStorage.setItem('toc-' + k, JSON.stringify(v)); } catch {} };
 const reg = { equipe: false, biome: 'volcan', n: 4, vitesse: 1, son: true, suivre: false, dessus: false, ...lire('reglages', {}) }; if (!BIOMES[reg.biome]) reg.biome = 'volcan'; if (!(reg.n >= 2 && reg.n <= 8)) reg.n = 4; if (!VITESSES[reg.vitesse]) reg.vitesse = 1;
