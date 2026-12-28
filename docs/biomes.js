@@ -27,7 +27,7 @@ function atelier() {
   const laiton = mat('#d9a441', { metalness: 1, roughness: .25, envMapIntensity: 1.6 }), tore = new THREE.TorusGeometry(1.48, .11, 10, 40).rotateX(Math.PI / 2).translate(0, .06, 0);
   return { decor, cadre, fond: '#0a2f3a', brume: [8, 46], expo: .66, soleil: ['#ffe3b8', 3.1, [-9, 17, -8]], ciel: null, env: 'studio', fente: 0,
     face: i => { const t = grain.clone(); t.repeat.set(1 / 10.5, 1 / 10.5); t.offset.set(i * .37 % 1, i * .61 % 1); t.needsUpdate = true; return mat('#fff', { map: t, roughness: .5, envMapIntensity: .75 }); },
-    creux: mat('#4a2c17', { roughness: 1, envMapIntensity: .35 }), fondTrou: mat('#120b07', { roughness: 1, envMapIntensity: .15 }), encre: 'rgba(66,36,16,.85)', decal: { roughness: .7, envMapIntensity: .35 },
+    creux: mat('#4a2c17', { roughness: 1, envMapIntensity: .35 }), fondTrou: mat('#120b07', { roughness: 1, envMapIntensity: .15 }), decal: { roughness: .7, envMapIntensity: .35 },
     pieu: () => ombre(new THREE.Mesh(tore, laiton)),
     effets: {
       pas: (x, p) => x.E({ n: 2, p, f: 'fumee', c: ['#e8d2a8'], al: .35, vie: .4, t: [.2, .6], v: [0, .5, 0], e: .4 }),
@@ -79,7 +79,7 @@ function volcan() {
   let ac = 0;
   return { decor, cadre, fond: '#2a0a08', brume: [14, 52], expo: .86, soleil: ['#ffd9bd', 2.5, [-8, 17, -7]], ciel: ['#6d5a72', '#ff5a1c', 1.25], lampes: [['#ff6a22', 60, [0, 2.4, -14], 26], ['#ff5a18', 34, [-13, 1.5, 6], 20], ['#ff5a18', 34, [13, 1.5, 6], 20]],
     env: envDegrade('#3a2a3a', '#7a2a12', '#ff6a1c', [['#ffe6cc', 9, -14, 22, -10, 16, 12], ['#ff9a50', 5, 20, 8, 8, 10, 10], ['#c8b8ff', 3, 4, 20, 20, 12, 6]]), fente: .035,
-    face: i => faces[i], partage: true, creux: mat('#30190f', { roughness: 1, emissive: '#ff3c08', emissiveIntensity: .14 }), fondTrou: new THREE.MeshBasicMaterial({ color: new THREE.Color(.5, .05, .008) }), encre: 'rgba(255,196,140,.95)', decal: { roughness: .8, envMapIntensity: .4, lum: .85 },
+    face: i => faces[i], partage: true, creux: mat('#30190f', { roughness: 1, emissive: '#ff3c08', emissiveIntensity: .14 }), fondTrou: new THREE.MeshBasicMaterial({ color: new THREE.Color(.5, .05, .008) }), decal: { roughness: .8, envMapIntensity: .4, lum: .85 },
     pieu: () => { const g = new THREE.Group(); g.add(new THREE.Mesh(socle, socleM), new THREE.Mesh(tore.clone().translate(0, .16, 0), feu)); return g; },
     effets: {
       pas: (x, p, c) => x.E({ n: 4, a: 1, p, c: ['#ffd27a', '#ff6a1a'], vie: [.2, .5], t: [.2, .04], v: [0, [1, 3], 0], e: [.4, 1.6], g: 8 }),
@@ -131,7 +131,7 @@ function foret() {
   const envol = (x, p, n, f) => x.E({ n, p, f: 'feuille', c: FEUILLES, un: 1, plat: 6, rot: 4, ...f });
   return { decor, cadre, polaire: true, fond: '#a9bf8f', brume: [16, 62], expo: .78, soleil: ['#fff0cc', 3.5, [-10, 15, -6]], ciel: ['#dcecff', '#4c6b2a', .9], env: envDegrade('#a8cdf0', '#e3ecd0', '#3d5a22', [['#fff6dc', 10, -14, 20, -8, 12, 12], ['#ffffff', 2.5, 12, 18, 14, 14, 8]]), fente: .012,
     face: i => { const t = cernes.clone(); t.repeat.set(3, 1); t.offset.set(i * .31 % 1, 0); t.needsUpdate = true; return mat('#fff', { map: t, roughness: .68, envMapIntensity: .6 }); },
-    creux: mat('#3c2413', { roughness: 1, envMapIntensity: .3 }), fondTrou: mat('#0f0a05', { roughness: 1, envMapIntensity: .1 }), encre: 'rgba(58,30,12,.95)', decal: { roughness: .9, envMapIntensity: .12 },
+    creux: mat('#3c2413', { roughness: 1, envMapIntensity: .3 }), fondTrou: mat('#0f0a05', { roughness: 1, envMapIntensity: .1 }), decal: { roughness: .9, envMapIntensity: .12 },
     pieu: () => ombre(new THREE.Mesh(cercle, cercleM)),
     effets: {
       pas: (x, p) => { x.E({ n: 2, p, f: 'fumee', c: ['#d8c79a'], al: .3, vie: .45, t: [.2, .7], v: [0, .4, 0], e: .4 }); if (Math.random() < .35) envol(x, p, 1, { vie: [.6, 1], t: [.22, .18], v: [0, [1, 2.2], 0], e: 1, g: 3 }); },

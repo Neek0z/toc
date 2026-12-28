@@ -54,6 +54,19 @@ export function creerScene(canvas) {
     fx.vider(); vider(); dos.material = matCarte(null); if (n) construire(n); ombres();
   }
 
+  // --- repères de jeu : bulle du pieu, secteur du joueur, mains adverses
+  const bulleGeo = new THREE.SphereGeometry(1, 32, 20), bulles = JOUEURS.map(j => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { c: { value: new THREE.Color(j.c).lerp(new THREE.Color('#ffffff'), .1) }, t: { value: 0 } },
+    vertexShader: 'varying vec3 n,v;varying float h;void main(){vec4 m=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-m.xyz);h=position.y;gl_Position=projectionMatrix*m;}',
+    fragmentShader: 'uniform vec3 c;uniform float t;varying vec3 n,v;varying float h;void main(){float f=pow(1.-abs(dot(n,v)),1.7);float o=.5+.5*sin(h*9.-t*3.);gl_FragColor=vec4(mix(c,vec3(1.),f*.25),(.16+f*1.05)*(.78+.22*o));\n#include <colorspace_fragment>\n}' }));
+  const HP = 1.05, piedGeo = new THREE.CylinderGeometry(1.1, 1.3, HP, 28).translate(0, HP / 2, 0), orGeo = new THREE.TorusGeometry(1.52, .24, 10, 40).rotateX(Math.PI / 2).translate(0, .16, 0), noirGeo = new THREE.CylinderGeometry(1.5, 1.5, .16, 36).translate(0, .08, 0), noirMat = new THREE.MeshBasicMaterial({ color: '#0d0a08' }), couronne = (() => { const g = [new THREE.TorusGeometry(.62, .14, 8, 28).rotateX(Math.PI / 2)]; for (let i = 0; i < 6; i++) g.push(new THREE.ConeGeometry(.2, .62, 8).translate(.62 * Math.cos(i * TAU / 6), .34, .62 * Math.sin(i * TAU / 6)), new THREE.SphereGeometry(.13, 8, 6).translate(.62 * Math.cos(i * TAU / 6), .7, .62 * Math.sin(i * TAU / 6))); return g; })(), orMat = new THREE.MeshStandardMaterial({ color: '#ffc93c', metalness: .75, roughness: .25, envMapIntensity: 1.6, emissive: '#ff9d00', emissiveIntensity: .35 });
+  let tourJ = -1, secteur = null, lueur = null, comptes = [], cachee = -1; const eventails = [];
+  const angleMain = j => (j + .27) * TAU / n, RM = 6.05; // les mains adverses sont posées sur le bois, à côté du couloir
+  function mains(L = comptes, moi = cachee) {
+    comptes = [...L]; cachee = moi; const c = Math.min(1.3, (Math.PI / n * RM - .4) * .37);
+    eventails.forEach((g, j) => { const k = j === moi ? 0 : comptes[j] || 0; g.children.forEach((m, i) => { const d = i - (k - 1) / 2; m.visible = i < k; m.material = dos.material; m.position.set(d * c * .42, .03 + i * .012, d * d * c * .035); m.rotation.y = -d * .12; m.scale.setScalar(c / W); }); }); ombres();
+  }
+  function tour(j) { tourJ = j; if (secteur) { secteur.visible = j >= 0; if (j >= 0) { secteur.rotation.y = -j * TAU / n; for (const m of secteur.children) m.material.color.set(JOUEURS[j].c); } } sale(); }
+
   // --- plateau
   let n = 0, L = 0, trou = .24, groupe = null, formes = [], regard = 0; const billes = [], pieux = [];
   const angle = g => g * TAU / L, pt = (r, a, y = 0) => new THREE.Vector3(-r * Math.sin(a), y, r * Math.cos(a)); // g = trou global, sens horaire
@@ -61,7 +74,7 @@ export function creerScene(canvas) {
   const place = (j, b, p) => p < 0 ? pt(RR, j * TAU / n + aReserve(b)) : p > L ? pt(rCouloir(p - L - 1), j * TAU / n) : pt(RP, angle(j * C + p));
   function construire(nb) {
     if (groupe) { scene.remove(groupe); groupe.traverse(o => { if (o.isMesh && o.userData.jetable) { o.geometry.dispose(); [].concat(o.material).forEach(m => { if (m.userData.jetable) { m.map?.dispose(); m.dispose(); } }); } }); }
-    n = nb; L = n * C; trou = Math.min(.32, TAU * RP / L * .36); groupe = new THREE.Group(); scene.add(groupe); billes.length = pieux.length = 0;
+    n = nb; L = n * C; mesure.clear(); trou = Math.min(.32, TAU * RP / L * .36); groupe = new THREE.Group(); scene.add(groupe); billes.length = pieux.length = eventails.length = 0;
     const pas = TAU / L, k0 = -Math.floor((C - 1) / 2), a0 = (k0 - .5) * pas, a1 = (k0 + C - .5) * pas, S = new THREE.Shape(); // repère du secteur : (x, -z), couloir au milieu
     const N = Math.max(8, Math.ceil((a1 - a0) * 22)), xy = (r, a) => [-r * Math.sin(a), -r * Math.cos(a)];
     for (let i = 0; i <= N; i++) { const q = xy(REXT, a0 + (a1 - a0) * i / N); i ? S.lineTo(...q) : S.moveTo(...q); }
@@ -74,10 +87,8 @@ export function creerScene(canvas) {
     const P = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); if (bio.polaire) uv.setXY(i, Math.atan2(-x, z) / TAU + .5, (Math.hypot(x, z) - RINT) / (REXT - RINT)); else if (bio.partage) uv.setXY(i, x / 8, z / 8); }
     for (let i = 0; i < n; i++) { const f = bio.face(i); if (!bio.partage) f.userData.jetable = true; const m = new THREE.Mesh(geo, [f, bio.creux]); m.rotation.y = -i * TAU / n; m.receiveShadow = true; m.userData.jetable = true; groupe.add(m); }
     const f = new THREE.Mesh(new THREE.RingGeometry(RINT, REXT, 96), bio.fondTrou); f.rotation.x = -Math.PI / 2; f.position.y = -trou * 1.15; f.userData.jetable = true; groupe.add(f);
-    // gravures et filets de couleur
-    const T = 2048, c = toile(T), g = c.getContext('2d'), k = T / 20.4, X = (r, a) => T / 2 - r * Math.sin(a) * k, Y = (r, a) => T / 2 + r * Math.cos(a) * k, texte = Math.min(.37, trou * 1.5);
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = bio.encre;
-    for (let q = 0; q < L; q++) { const a = angle(q), r = RP + trou + texte * .78, u = q % C === 0; g.save(); g.translate(X(r, a), Y(r, a)); g.rotate(a); g.font = `${u ? 700 : 600} ${texte * k}px Figtree, system-ui, sans-serif`; g.fillText(q % C + 1, 0, u ? texte * .12 * k : 0); g.restore(); }
+    // filets de couleur
+    const T = 2048, c = toile(T), g = c.getContext('2d'), k = T / 20.4;
     for (let j = 0; j < n; j++) {
       g.save(); g.translate(T / 2, T / 2); g.rotate(j * TAU / n); g.strokeStyle = g.fillStyle = JOUEURS[j].c; g.lineWidth = Math.max(.06, trou * .3) * k;
       const w = trou * 1.62, h0 = rCouloir(0) + pasC() / 2, h1 = rCouloir(B - 1) - pasC() / 2; g.globalAlpha = .2; g.fillRect(-w * k, h1 * k, 2 * w * k, (h0 - h1) * k); g.globalAlpha = 1; g.strokeRect(-w * k, h1 * k, 2 * w * k, (h0 - h1) * k);
@@ -90,12 +101,15 @@ export function creerScene(canvas) {
     const d = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 20.4), dm); d.rotation.x = -Math.PI / 2; d.position.y = .003; d.receiveShadow = true; d.userData.jetable = true; groupe.add(d);
     for (let j = 0; j < n; j++) {
       billes.push(Array.from({ length: B }, (_, b) => { const s = figurine(idBio, formeValide(idBio, formes[j]?.[idBio], j), j); s.scale.setScalar(trou * TAILLE); s.rotation.y = regard + Math.sin(b * 5 + j * 3) * .22; groupe.add(s); return s; }));
-      const m = bio.pieu(j); m.scale.setScalar(trou * TAILLE); m.position.copy(place(j, 0, 0)); m.rotation.y = -j * TAU / n; m.visible = false; groupe.add(m); pieux.push(m);
+      const m = bio.pieu(j); m.scale.setScalar(trou * TAILLE); m.position.copy(place(j, 0, 0)); m.rotation.y = -j * TAU / n; m.visible = false; const bulle = new THREE.Mesh(bulleGeo, bulles[j]); bulle.scale.set(1.95, 3.5, 1.95); bulle.position.y = HP + 1.7; bulle.renderOrder = 4; m.add(bulle); const pied = new THREE.Mesh(piedGeo, new THREE.MeshStandardMaterial({ color: JOUEURS[j].c, roughness: .4, envMapIntensity: .7 })), or = new THREE.Mesh(orGeo, orMat); pied.material.userData.jetable = true; pied.castShadow = or.castShadow = pied.receiveShadow = true; m.add(pied, or, new THREE.Mesh(noirGeo, noirMat)); for (const c of couronne) { const x = new THREE.Mesh(c, orMat); x.position.y = HP + 5; x.scale.setScalar(1.35); m.add(x); } groupe.add(m); pieux.push(m);
+      const g = new THREE.Group(); g.position.copy(pt(RM, angleMain(j))); g.rotation.y = -angleMain(j); for (let i = 0; i < 6; i++) { const x = new THREE.Mesh(plan, dos.material); x.castShadow = x.receiveShadow = true; x.visible = false; g.add(x); } groupe.add(g); eventails.push(g);
     }
+    secteur = new THREE.Group(); const arc = (a, b, y, o) => { const m = new THREE.Mesh(new THREE.RingGeometry(a, b, 48, 1, -Math.PI / 2 - a1, a1 - a0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, opacity: o })); m.position.y = y; m.userData = { jetable: true, o }; m.material.userData.jetable = true; m.renderOrder = 1; secteur.add(m); };
+    arc(RINT + .14, REXT - .16, .006, .24); arc(REXT - .3, REXT + .02, .05, 1); arc(RINT + .1, RINT + .28, .05, 1); groupe.add(secteur); tour(tourJ); mains();
     repere.scale.setScalar(trou); if (dernier?.n === n) placer(dernier); ombres();
   }
   let dernier = null;
-  const placer = e => { dernier = e; e.j.forEach((x, j) => { x.billes.forEach((p, b) => billes[j][b].position.copy(place(j, b, p))); pieux[j].visible = x.billes.some(p => p === 0 || p === e.L); }); ombres(); };
+  const placer = e => { dernier = e; e.j.forEach((x, j) => { x.billes.forEach((p, b) => { const pieu = p === 0 || p === e.L; billes[j][b].position.copy(place(j, b, p)); if (pieu) billes[j][b].position.y = HP * trou * TAILLE; billes[j][b].scale.setScalar(trou * TAILLE * (pieu ? 1.36 : 1)); }); pieux[j].visible = x.billes.some(p => p === 0 || p === e.L); }); ombres(); };
 
   // --- cartes au centre
   const cache = {}, W = 2.5, H = 3.5, plan = new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2), yT = -EP + .03;
@@ -108,7 +122,7 @@ export function creerScene(canvas) {
   function poser(j, carte, ms) {
     const m = new THREE.Mesh(plan, matCarte(carte)); m.castShadow = m.receiveShadow = true; centre.add(m); defausse.push(m);
     if (defausse.length > 9) centre.remove(defausse.shift()); defausse.forEach((x, i) => { if (x !== m) x.position.y = yT + i * .012; });
-    const d = pt(12.5, j * TAU / n + regard, 2.5), f = new THREE.Vector3(1.4 + (Math.random() - .5) * .3, yT + defausse.length * .012, (Math.random() - .5) * .3), r0 = -j * TAU / n - regard, r1 = (Math.random() - .5) * .3, tour = Math.atan2(Math.sin(r0 - r1), Math.cos(r0 - r1));
+    const d = j === cachee ? pt(12.5, j * TAU / n + regard, 2.5) : pt(RM, angleMain(j) + regard, EP + .2), f = new THREE.Vector3(1.4 + (Math.random() - .5) * .3, yT + defausse.length * .012, (Math.random() - .5) * .3), r0 = -j * TAU / n - regard, r1 = (Math.random() - .5) * .3, tour = Math.atan2(Math.sin(r0 - r1), Math.cos(r0 - r1));
     return jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * 1.6; m.rotation.y = r1 + tour * (1 - t); });
   }
 
@@ -121,16 +135,27 @@ export function creerScene(canvas) {
   }
   const v = new THREE.Vector3(), ecran = (j, b, p) => { v.copy(place(j, b, p)).project(cam); const q = canvas.getBoundingClientRect(); return { x: (v.x + 1) / 2 * q.width + q.left, y: (1 - v.y) / 2 * q.height + q.top }; };
 
+  // --- outil pour compter : trous 0..L-1 = piste (sens de marche), puis 4 trous de couloir par joueur
+  const mesure = new THREE.Group(), etiq = {}; scene.add(mesure);
+  const lieu = id => id < L ? pt(RP, angle(id)) : pt(rCouloir((id - L) % B), Math.floor((id - L) / B) * TAU / n);
+  const pastille = (t, fort) => etiq[t + fort] ??= (() => { const c = toile(128), g = c.getContext('2d'); g.beginPath(); g.arc(64, 64, 58, 0, TAU); g.fillStyle = fort ? '#ffffff' : '#101820'; g.fill(); g.lineWidth = 7; g.strokeStyle = fort ? '#101820' : '#ffffff'; g.stroke(); g.fillStyle = fort ? '#101820' : '#ffffff'; g.font = `700 ${t.length > 2 ? 50 : 66}px Figtree, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 64, 69); const x = new THREE.CanvasTexture(c); x.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: x, depthTest: false, toneMapped: false, fog: false }); })();
+  function compter(depart, marques = []) { // marques : { id, t, fort } ; les numéros alternent dedans / dehors pour rester lisibles
+    mesure.clear(); if (depart === null) return sale();
+    const rond = (id, c, k) => { const m = new THREE.Mesh(anneau, new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, toneMapped: false, fog: false })); m.position.copy(lieu(id)).setY(.1); m.scale.setScalar(trou * k); m.renderOrder = 7; mesure.add(m); }; rond(depart, '#ffd23a', 1.15);
+    marques.forEach(({ id, t, fort }, i) => { if (fort) rond(id, '#ffffff', 1.05); const s = new THREE.Sprite(pastille(t, !!fort)), a = id < L ? angle(id) : Math.floor((id - L) / B) * TAU / n, taille = Math.min(1.25, Math.max(.62, TAU * RP / L * 1.75)) * (fort ? 1.35 : 1), dehors = i % 2 ? 1 : -1; if (id < L) s.position.copy(pt(RP + dehors * (trou + taille * .56), a, .5)); else s.position.copy(lieu(id)).add(pt(0, a)).setY(.9); s.scale.setScalar(taille); s.renderOrder = fort ? 9 : 8; mesure.add(s); }); sale();
+  }
+  function trouProche(x, y, max = 34) { let m = null; const q = canvas.getBoundingClientRect(); for (let id = 0; id < L + n * B; id++) { v.copy(lieu(id)).project(cam); const d = Math.hypot((v.x + 1) / 2 * q.width + q.left - x, (1 - v.y) / 2 * q.height + q.top - y); if (d < max && (!m || d < m.d)) m = { id, d }; } return m ? m.id : null; }
+
   // --- mouvements et effets
   const effet = (nom, j, b, p) => { if (bio.effets[nom]) bio.effets[nom](fx, place(j, b, p).setY(.12), JOUEURS[j].c); };
   async function sauts(j, b, chemin, ms, tic) {
-    const m = billes[j][b], r0 = m.rotation.y; pieux[j].visible = dernier.j[j].billes.some(p => p === 0 || p === L);
+    const m = billes[j][b], r0 = m.rotation.y; m.scale.setScalar(trou * TAILLE); pieux[j].visible = dernier.j[j].billes.some(p => p === 0 || p === L);
     for (const p of chemin) { const d = m.position.clone(), f = place(j, b, p), h = trou * (1.6 + d.distanceTo(f) * .5), cap = Math.atan2(f.x - d.x, f.z - d.z); await jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * h; m.rotation.y = cap; m.rotation.x = Math.sin(t * Math.PI) * .22; }, t => t); tic?.(p === chemin.at(-1), p); }
     m.rotation.set(0, r0, 0);
   }
   function vol(j, b, p, ms, haut = 2.2, o = {}) {
     if (o === 'prise') { o = BIOMES[idBio].prise; haut = o.haut; }
-    const m = billes[j][b], d = m.position.clone(), f = place(j, b, p), c = JOUEURS[j].c;
+    const m = billes[j][b], d = m.position.clone(), f = place(j, b, p), c = JOUEURS[j].c; m.scale.setScalar(trou * TAILLE); if (dernier) pieux[j].visible = dernier.j[j].billes.some((p, k) => k !== b && (p === 0 || p === L));
     return jeu(ms, t => { m.position.lerpVectors(d, f, t); const s = Math.sin(t * Math.PI); if (o.vrille) { const a = t * TAU * o.vrille; m.position.x += Math.cos(a) * s * 1.1; m.position.z += Math.sin(a) * s * 1.1; } m.position.y += s * haut; m.rotation.x = o.roule ? Math.sin(t * Math.PI) * 2.5 : 0; m.rotation.z = o.roule ? s * 1.6 : 0; if (t >= 1) m.rotation.x = m.rotation.z = 0; if (t > .04 && t < .97) bio.effets.traine(fx, m.position, c); }, t => t);
   }
 
@@ -143,7 +168,8 @@ export function creerScene(canvas) {
     if (pulse) { const k = .55 + .45 * Math.sin(ms / 190); repere.children.forEach((x, i) => { if (!(i & 1)) x.material.opacity = k; }); }
     if (ctl.enabled && ctl.update(dt / 1000)) sale(); const vif = actifs.size || pulse || besoin > 0; reste += dt; if (!vif && reste < 31) return;
     const s = Math.min(.06, reste / 1000); reste = 0; temps += s; if (!calme) bio?.maj(temps, s, fx);
-    const hp = rendu.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)), nbp = fx.maj(s, hp); if (!vif && !nbp && (calme || idBio === 'atelier')) return;
+    const hp = rendu.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)), nbp = fx.maj(s, hp); if (!vif && !nbp && (calme || (idBio === 'atelier' && tourJ < 0 && !pieux.some(m => m.visible)))) return;
+    if (!calme) { for (const b of bulles) b.uniforms.t.value = temps; if (secteur?.visible) for (const m of secteur.children) m.material.opacity = m.userData.o * (.62 + .38 * Math.sin(temps * 3.4)); }
     if (besoin > 0) besoin--; const dc = cam.position.distanceTo(ctl.target); if (bio) { scene.fog.near = dc + bio.brume[0]; scene.fog.far = dc + bio.brume[1]; bio.brumer?.(scene.fog.near, scene.fog.far); }
     const f = calme ? 0 : fx.etat.force; base.copy(cam.position); if (f) { cam.position.x += (Math.random() - .5) * f; cam.position.y += (Math.random() - .5) * f; cam.position.z += (Math.random() - .5) * f; }
     rendu.render(scene, cam); cam.position.copy(base);
@@ -182,5 +208,5 @@ export function creerScene(canvas) {
   const suivre = (j, b, p, ms) => { const c = place(j, b, p).multiplyScalar(.8), d = cam.position.clone().sub(ctl.target).normalize().multiplyScalar(17); return viser(c.clone().add(d), c, ms * allure); };
   function taille(m) { marges = m || marges; w = innerWidth; hh = innerHeight; rendu.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); if (n && !libre) cadrer(0); sale(); }
   ctl.addEventListener('start', () => { libre = true; ctl.autoRotate = false; }); requestAnimationFrame(boucle);
-  return { apercu, tourner, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
+  return { compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
 }

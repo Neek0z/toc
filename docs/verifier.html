@@ -1,29 +1,33 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><title>Toc : vérification du serveur</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <style>body{margin:0;padding:20px;background:#16240f;color:#f6f3dc;font:600 16px/1.5 system-ui,sans-serif}h1{font-size:26px;margin:0 0 6px}ol{padding-left:24px}.ko{color:#ffb0a0}button{font:inherit;height:48px;border:0;border-radius:24px;padding:0 24px;background:#cfe05a;color:#1c2a0c}</style></head><body>
-<h1>Vérification du serveur</h1><p>Deux joueurs fictifs jouent une partie complète sur le vrai serveur, sans affichage 3D.</p><button id="go">Lancer</button><ol id="l"></ol><p id="fin" role="status"></p>
+<h1>Vérification du serveur</h1><p>Deux joueurs fictifs, partenaires, jouent une partie en équipe sur le vrai serveur, sans affichage 3D.</p><button id="go">Lancer</button><ol id="l"></ol><p id="fin" role="status"></p>
 <script src="vendor/supabase.js"></script>
 <script type="module">
 import { SUPABASE_URL as U, SUPABASE_CLE as K } from './config.js';
-import { analyser } from './moteur.js';
+import { analyser, choisir, choisirDon } from './moteur.js';
+import { VERSION } from './regles.js';
 const $ = i => document.getElementById(i), dire = (t, ok = true) => { const x = document.createElement('li'); x.textContent = (ok ? 'OK : ' : 'ÉCHEC : ') + t; if (!ok) { x.className = 'ko'; rates++; } $('l').append(x); };
 let rates = 0; const durees = [];
-const f = async (action, d = {}) => { const t = performance.now(), r = await fetch(U + '/functions/v1/toc', { method: 'POST', headers: { apikey: K, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...d }) }); const x = await r.json(); durees.push(performance.now() - t); return x; };
+const f = async (action, d = {}) => { const t = performance.now(), r = await fetch(U + '/functions/v1/toc', { method: 'POST', headers: { apikey: K, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, regles: VERSION, ...d }) }); const x = await r.json(); durees.push(performance.now() - t); return x; };
 $('go').onclick = async () => {
   $('go').disabled = true; $('l').textContent = ''; rates = 0; durees.length = 0;
   try {
-    const a = await f('creer', { nom: 'Test A', n: 2 }); if (!a.jeton) throw Error(a.erreur || 'création impossible'); const code = a.vue.code; dire('création de la partie ' + code);
+    const a = await f('creer', { nom: 'Test A', n: 4 }); if (!a.jeton) throw Error(a.erreur || 'création impossible'); const code = a.vue.code; dire('création de la partie ' + code);
     let recus = 0; const s = supabase.createClient(U, K, { auth: { persistSession: false } }), pret = await new Promise(ok => { s.channel('toc-' + code).on('broadcast', { event: 'maj' }, () => { recus++; }).subscribe(x => { if (x === 'SUBSCRIBED') ok(true); if (x === 'CHANNEL_ERROR' || x === 'TIMED_OUT') ok(false); }); setTimeout(() => ok(false), 12000); }); dire('connexion au temps réel', pret);
-    const b = await f('rejoindre', { nom: 'Test B', code }); dire('le deuxième joueur rejoint avec le code', b.vue?.moi === 1); const J = [a.jeton, b.jeton];
+    const b = await f('rejoindre', { nom: 'Test B', code }); dire('le deuxième joueur rejoint avec le code', b.vue?.moi === 1); const J = { 0: a.jeton, 2: b.jeton };
+    dire('mode équipe et choix du partenaire', (await f('format', { code, jeton: a.jeton, equipe: true })).vue?.equipe && (await f('place', { code, jeton: b.jeton, k: 2 })).vue?.moi === 2);
     const t = await fetch(U + '/rest/v1/toc_parties?select=*', { headers: { apikey: K } }); dire('les parties sont illisibles directement (' + t.status + ')', t.status >= 400);
-    let v = (await f('demarrer', { code, jeton: J[0] })).vue; dire('la partie démarre', v?.statut === 'jeu'); dire('la main de l\'autre reste cachée', v.etat.j.every(x => !('main' in x))); dire('jouer hors de son tour est refusé', !!(await f('jouer', { code, jeton: J[1 - v.etat.tour], seq: v.seq, i: 0, k: 0 })).erreur);
-    let n = 0; while (v.statut === 'jeu' && n < 400) {
-      const j = v.etat.tour; if (v.moi !== j) v = (await f('etat', { code, jeton: J[j] })).vue; const e = { ...v.etat, j: v.etat.j.map((x, k) => ({ billes: x.billes, main: k === j ? v.etat.main : Array(x.cartes) })) }, q = analyser(e, j); let i = 0, k = 0, m = -1e9;
-      if (!q.aucun) q.possibles.forEach((l, x) => l.forEach((c, y) => { const p = (c.prise ? 30 : 0) + (c.type === 'sort' ? 60 : 0) + (c.chemin ? c.chemin.at(-1) - e.j[j].billes[c.b] : -5); if (p > m) { m = p; i = x; k = y; } }));
-      const r = await f('jouer', { code, jeton: J[j], seq: v.seq, i, k }); if (r.erreur) throw Error(r.erreur); v = r.vue; $('fin').textContent = `Tour ${++n}…`;
+    let v = (await f('demarrer', { code, jeton: J[0] })).vue; dire('la partie démarre par l\'échange de cartes', v?.etat?.phase === 'echange'); dire('la main des autres reste cachée', v.etat.j.every(x => !('main' in x)));
+    const voir = async j => (await f('etat', { code, jeton: J[j] })).vue, local = v => ({ ...v.etat, j: v.etat.j.map((x, k) => ({ billes: x.billes, main: k === v.moi ? v.etat.main : Array(x.cartes).fill({ r: '2', s: 0 }) })) }); let n = 0, dons = 0;
+    while (v.statut === 'jeu' && n < 500) {
+      if (v.etat.phase) { for (const j of [0, 2]) { const w = await voir(j); if (w.etat.phase && !w.etat.dons[j]) { const r = await f('donner', { code, jeton: J[j], manche: w.etat.manche, cartes: choisirDon(local(w), j) }); if (r.erreur) throw Error(r.erreur); dons++; } } v = await voir(0); continue; }
+      const j = v.etat.tour; if (v.moi !== j) v = await voir(j); if (v.etat.phase || v.etat.tour !== j) continue; const e = local(v), c = choisir(e, j), k = c.c ? analyser(e, j).possibles[c.i].findIndex(x => JSON.stringify(x) === JSON.stringify(c.c)) : 0;
+      if (!n) dire('jouer hors de son tour est refusé', !!(await f('jouer', { code, jeton: J[j === 0 ? 2 : 0], seq: v.seq, i: 0, k: 0 })).erreur);
+      const r = await f('jouer', { code, jeton: J[j], seq: v.seq, i: c.i, k }); if (r.erreur) throw Error(r.erreur); v = r.vue; $('fin').textContent = `Tour ${++n}…`;
     }
-    dire(`partie complète en ${n} tours, gagnée par ${v.sieges[v.etat.gagnant]?.nom}`, v.statut === 'fini'); await new Promise(o => setTimeout(o, 1500)); dire(`${recus} signaux temps réel reçus pour ${n + 2} attendus`, recus > n / 2);
-    durees.sort((x, y) => x - y); dire(`réponse du serveur : ${Math.round(durees[durees.length >> 1])} ms en général, ${Math.round(durees.at(-1))} ms au pire`); await f('quitter', { code, jeton: J[0] }); await f('quitter', { code, jeton: J[1] });
+    dire(`${dons} échanges entre partenaires`, dons > 0); dire(`partie complète en ${n} tours, gagnée par l'équipe de ${v.sieges[v.etat.gagnant]?.nom}`, v.statut === 'fini'); await new Promise(o => setTimeout(o, 1500)); dire(`${recus} signaux temps réel reçus`, recus > n / 2);
+    durees.sort((x, y) => x - y); dire(`réponse du serveur : ${Math.round(durees[durees.length >> 1])} ms en général, ${Math.round(durees.at(-1))} ms au pire`); await f('quitter', { code, jeton: J[0] }); await f('quitter', { code, jeton: J[2] });
   } catch (x) { dire(x.message, false); }
   $('fin').textContent = rates ? `Terminé avec ${rates} problème(s).` : 'Tout fonctionne.'; $('go').disabled = false;
 };

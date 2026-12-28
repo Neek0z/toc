@@ -19,3 +19,5 @@ create index if not exists toc_parties_cree on public.toc_parties (cree);
 alter table public.toc_parties enable row level security;   -- aucune règle : accès refusé par défaut
 revoke all on public.toc_parties from anon, authenticated;
 grant select, insert, update, delete on public.toc_parties to service_role;
+-- Mode en équipe
+alter table public.toc_parties add column if not exists equipe boolean not null default false;

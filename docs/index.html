@@ -45,8 +45,9 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 .lettres{letter-spacing:.22em;text-transform:uppercase;font-weight:700;max-width:170px}.lettres::placeholder{letter-spacing:.22em}
 .pion{width:60px;height:60px;border-radius:18px;background:color-mix(in srgb,var(--texte) 16%,transparent);flex:none;display:grid;place-items:center}.pion img{width:54px;height:54px}
 #le-code{font:400 38px/1 Caprasimo,Georgia,serif;letter-spacing:.08em;color:var(--accent)}#inviter{flex:0 1 150px;height:48px}
-#attables{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -20px;padding:0 20px}#attables>*{flex:1 0 62px;max-width:92px;display:grid;justify-items:center;border-radius:14px;background:color-mix(in srgb,var(--c) 30%,transparent);padding:2px 2px 5px;font-size:14px;font-weight:600}#attables .vide{opacity:.5}#attables .toi{box-shadow:inset 0 0 0 2px var(--texte)}#attables img{width:52px;height:52px}#attables span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 3px}#attables small{font-size:13px;font-weight:500;opacity:.85;line-height:1.1}
+#attables{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -20px;padding:0 20px}#attables button{flex:1 0 62px;max-width:92px;display:grid;justify-items:center;border-radius:14px;background:color-mix(in srgb,var(--c) 30%,transparent);padding:2px 2px 5px;font-size:14px;font-weight:600}#attables .vide{opacity:.5}#attables .toi{box-shadow:inset 0 0 0 2px var(--texte)}#attables img{width:52px;height:52px}#attables span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 3px}#attables small{font-size:13px;font-weight:500;opacity:.85;line-height:1.1}
 #souci{margin:0;font-weight:600;color:var(--sur);background:var(--texte);border-radius:14px;padding:9px 14px}
+#choix .option{width:auto;gap:10px;flex:none}.duo{display:flex;gap:4px;flex:2 0 132px;max-width:190px;padding:4px;border-radius:18px;box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--texte) 34%,transparent)}.duo>button{flex:1 0 58px!important}
 #equipe{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -20px;padding:0 20px}
 #equipe button{flex:1 0 62px;max-width:92px;display:grid;justify-items:center;border-radius:14px;background:color-mix(in srgb,var(--c) 30%,transparent);padding:2px 2px 5px;font-size:14px;font-weight:600}
 #equipe img{width:52px;height:52px}#mode button{padding:0 5px;flex:1 1 auto}
@@ -61,7 +62,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
   <div id="choix">
     <div id="biomes" role="group" aria-label="Biome"></div>
     <div class="seg" id="mode" role="group" aria-label="Façon de jouer"><button id="solo">Solo</button><button id="ensemble">Un téléphone</button><button id="distance">En ligne</button></div>
-    <div class="rang local"><b>Joueurs</b><div class="nb"><button id="moins" aria-label="Un joueur de moins">−</button><span id="nb"></span><button id="plus" aria-label="Un joueur de plus">+</button></div></div>
+    <div class="rang local"><button class="option" id="duo" aria-pressed="false">Équipes de 2</button><div class="nb"><button id="moins" aria-label="Un joueur de moins">−</button><span id="nb"></span><button id="plus" aria-label="Un joueur de plus">+</button></div></div>
     <div id="equipe" class="local" role="group" aria-label="Prénoms et pions"></div>
     <div class="seg vitesse local" role="group" aria-label="Vitesse du jeu"></div>
     <div class="rang local"><button class="creux" id="reprendre" hidden>Reprendre</button><button class="gros" id="jouer">Jouer</button></div>
@@ -74,7 +75,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
     <div id="salon" class="bloc" hidden>
       <div class="rang"><div id="le-code" aria-label="Code de la partie"></div><button class="gros" id="inviter">Inviter</button></div>
       <div id="attables" role="group" aria-label="Joueurs présents"></div>
-      <div class="rang" id="reglage-hote"><b>Joueurs</b><div class="nb"><button id="moins2" aria-label="Un joueur de moins">−</button><span id="nb2"></span><button id="plus2" aria-label="Un joueur de plus">+</button></div></div>
+      <div class="rang" id="reglage-hote"><button class="option" id="duo2" aria-pressed="false">Équipes de 2</button><div class="nb"><button id="moins2" aria-label="Un joueur de moins">−</button><span id="nb2"></span><button id="plus2" aria-label="Un joueur de plus">+</button></div></div>
       <div class="rang"><button class="creux" id="partir">Quitter</button><button class="gros" id="demarrer">Commencer</button></div>
     </div>
     <p id="souci" role="alert" hidden></p>
@@ -101,6 +102,14 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 #partie.perdu #bandeau::before{content:'Connexion perdue';background:#c0202a;color:#fff;border-radius:12px;padding:4px 10px;margin-left:-10px;font-size:14px;font-weight:700}
 #bandeau{display:flex;align-items:center;gap:10px;background:var(--panneau);border-radius:22px;padding:4px 6px 4px 16px;min-height:44px;max-width:100%}
 #etat{margin:0;font-weight:600;padding-right:10px}
+#bandeau{flex-wrap:wrap;justify-content:center}#options{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:2px 10px 6px 0;margin-left:-6px}#options button{min-width:42px;height:42px;border-radius:21px;padding:0 13px;font-weight:700;box-shadow:inset 0 0 0 2px var(--accent)}#options .plein{background:var(--accent);color:var(--sur)}
+#compter{position:fixed;left:12px;top:calc(62px + env(safe-area-inset-top))}#compter svg{stroke-linejoin:round}#compter[aria-pressed=true]{background:var(--accent);color:var(--sur)}
+#mesure{position:fixed;left:64px;right:12px;top:calc(62px + env(safe-area-inset-top));min-height:44px;display:flex;align-items:center;gap:8px;background:var(--texte);color:var(--sur);border-radius:22px;padding:4px 4px 4px 16px;z-index:2}#mesure p{margin:0;flex:1;font-weight:600;font-size:15px;line-height:1.2}#mesure button{height:36px;border-radius:18px;font-weight:700;font-size:14px;padding:0 12px;background:color-mix(in srgb,var(--sur) 14%,transparent);flex:none}#fin-mesure{width:36px;padding:0!important;display:grid;place-items:center}#fin-mesure svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+#cadre{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .35s;box-shadow:inset 0 0 0 4px var(--moi),inset 0 0 46px 6px var(--moi)}.mon-tour #cadre{opacity:1;animation:pulse 1.7s ease-in-out infinite alternate}@keyframes pulse{to{opacity:.45}}
+#a-toi{position:fixed;left:50%;top:38%;pointer-events:none;z-index:3;font:400 62px/1 Caprasimo,Georgia,serif;white-space:nowrap;color:#fff;-webkit-text-stroke:10px var(--moi);paint-order:stroke fill;filter:drop-shadow(0 6px 14px #0009);animation:surgit 1.25s forwards;translate:-50% -50%}@keyframes surgit{0%{transform:scale(.3);opacity:0}18%{transform:scale(1.12);opacity:1}28%{transform:scale(1)}72%{transform:scale(1);opacity:1}100%{transform:scale(1.25);opacity:0}}
+@media (prefers-reduced-motion:reduce){#a-toi{display:none}}
+.carte.neuve{box-shadow:0 0 0 3px var(--accent),0 0 18px var(--accent)}.carte.neuve::before{content:'Reçue';position:absolute;top:-11px;background:var(--accent);color:var(--sur);font-size:13px;font-weight:700;border-radius:9px;padding:1px 8px}
+#joueurs i.ami{width:8px;height:8px;margin-left:-6px;align-self:flex-end}
 #jeter,#aide{height:38px;border-radius:19px;background:var(--accent);color:var(--sur);font-weight:700;padding:0 16px;flex:none}
 #main{position:relative;height:158px;width:100%;max-width:470px}
 .carte{position:absolute;bottom:16px;left:50%;width:76px;height:118px;margin-left:-38px;border-radius:11px;background:var(--carte);color:var(--noir);box-shadow:0 5px 14px #0008,inset 0 0 0 2px var(--bord);transform:translateX(var(--x)) translateY(var(--y)) rotate(var(--r));transform-origin:50% 100%;transition:transform .2s,filter .2s;display:grid;justify-items:center;align-content:space-between;padding:9px 2px 8px}
@@ -108,11 +117,13 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 .carte small{font-size:13px;font-weight:600;color:var(--petit);line-height:1.050;letter-spacing:-.01em}
 #main.attend .carte{transform:translateX(var(--x)) translateY(calc(var(--y) + 26px)) rotate(var(--r));filter:brightness(.72)}
 .carte.non{filter:brightness(.5)}#main .carte.choisie{transform:translateX(var(--x)) translateY(calc(var(--y) - 20px));box-shadow:0 0 0 3px var(--texte),0 12px 22px #000a;z-index:2}
-@media(min-aspect-ratio:1/1) and (max-height:560px){#partie header{left:50%}#partie footer{left:50%}#accueil{align-items:flex-end}#accueil>*{width:52%}#titre{position:fixed;left:0;top:0}#choix{margin-top:auto;border-radius:26px 0 0 0}}
+@media(min-aspect-ratio:1/1) and (max-height:560px){#partie header{left:50%}#partie footer{left:50%}#compter{top:12px}#mesure{top:12px;right:52%}#accueil{align-items:flex-end}#accueil>*{width:52%}#titre{position:fixed;left:0;top:0}#choix{margin-top:auto;border-radius:26px 0 0 0}}
 </style>
-<section id="partie" hidden>
+<section id="partie" hidden><div id="cadre"></div><b id="a-toi" hidden></b>
   <header><button class="rond" id="ouvrir" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><ul id="joueurs"></ul><button class="rond" id="allure" aria-label="Changer la vitesse">×1</button></header>
-  <footer><div id="fil" role="log" aria-label="Messages de la partie"></div><div id="bandeau"><p id="etat" role="status"></p><button id="jeter" hidden>Jeter ma main</button><button id="aide" hidden></button></div><div id="main"></div></footer>
+  <button class="rond" id="compter" aria-pressed="false" aria-label="Compter les trous"><svg viewBox="0 0 24 24"><path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/></svg></button>
+  <div id="mesure" hidden><p id="mesure-texte" role="status"></p><button id="nouveau-depart">Autre départ</button><button id="fin-mesure" aria-label="Arrêter de compter"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <footer><div id="fil" role="log" aria-label="Messages de la partie"></div><div id="bandeau"><p id="etat" role="status"></p><button id="jeter" hidden>Jeter ma main</button><button id="aide" hidden></button><div id="options" hidden></div></div><div id="main"></div></footer>
 </section>
 
 <style>

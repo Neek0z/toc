@@ -26,6 +26,8 @@ Puis les étapes 3 et 4.
 
 ## Vérifier
 
+La page `verifier.html` du site joue une partie complète en équipe sur le vrai serveur et dit ce qui ne va pas.
+
 Ouvre le site sur deux téléphones, choisis **En ligne**, crée une partie sur l'un et rejoins-la avec le code sur l'autre.
 
 - *Pas de connexion* : adresse ou clé incorrecte dans `config.js`, ou fonction qui ne s'appelle pas `toc`.
@@ -42,7 +44,7 @@ npm test
 npm run serveur
 ```
 
-Redéploie la fonction et envoie le site : les deux doivent toujours avoir les mêmes règles. Les parties en cours peuvent être perdues si le nombre de trous change.
+Augmente aussi `VERSION` dans `docs/regles.js` : les téléphones encore ouverts sur les anciennes règles se rechargent seuls. Puis redéploie la fonction et envoie le site : les deux doivent toujours avoir les mêmes règles. Les parties en cours peuvent être perdues si le nombre de trous change.
 
 ## Comment c'est protégé
 
