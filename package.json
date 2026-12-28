@@ -1,0 +1,9 @@
+{
+  "name": "toc", "private": true, "type": "module",
+  "scripts": {
+    "test": "node tests/moteur.test.js",
+    "serveur": "node preparer.mjs",
+    "site": "npx serve docs"
+  },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

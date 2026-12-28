@@ -1,0 +1,2 @@
+{ "name": "Toc", "short_name": "Toc", "description": "Le jeu de Toc en 3D, seul ou à plusieurs", "lang": "fr", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait", "background_color": "#16240f", "theme_color": "#16240f", "categories": ["games"],
+  "icons": [ { "src": "icones/192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icones/512.png", "sizes": "512x512", "type": "image/png" }, { "src": "icones/masque.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" } ] }

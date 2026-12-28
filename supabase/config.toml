@@ -1,0 +1,3 @@
+# La fonction vérifie elle-même le jeton de chaque joueur ; les nouvelles clés Supabase ne sont pas des JWT.
+[functions.toc]
+verify_jwt = false

@@ -1,0 +1,186 @@
+// Rendu 3D commun à tous les biomes. Le plateau est fabriqué à partir d'un seul secteur, répété n fois.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { JOUEURS, REGLES } from './regles.js';
+import { TAU, toile } from './outils.js';
+import { BIOMES, REXT, RINT, EP } from './biomes.js';
+import { creerEffets } from './effets.js';
+import { figurine, formeValide } from './pions.js';
+
+const C = REGLES.casesParJoueur, B = REGLES.billes, RP = 8.15, RR = 9.3, TAILLE = 1.12; // rayons de la piste et de la réserve
+export const SUITS = ['M12 2C9 7 3 10 3 15a4.5 4.5 0 0 0 8 2.6L9.500 22h5L13 17.600A4.500 4.500 0 0 0 21 15c0-5-6-8-9-13z', 'M12 21C6 15 2 12 2 7.500A5 5 0 0 1 12 6a5 5 0 0 1 10 1.500C22 12 18 15 12 21z', 'M12 2l8 10-8 10L4 12z', 'M12 2a4.600 4.600 0 0 0-4 7 4.700 4.700 0 1 0 3 7.700L9.500 22h5L13 16.700A4.700 4.700 0 1 0 16 9a4.600 4.600 0 0 0-4-7z'];
+const calme = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const rr = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+function dessinCarte(carte, { ui, dos }) {
+  const c = toile(300, 420), g = c.getContext('2d'); rr(g, 0, 0, 300, 420, 24); g.fillStyle = carte ? ui.carte : dos[1]; g.fill();
+  if (!carte) {
+    rr(g, 14, 14, 272, 392, 14); g.fillStyle = dos[0]; g.fill(); g.clip(); g.strokeStyle = dos[2]; g.lineWidth = 2.5;
+    for (let i = -420; i < 720; i += 26) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 420, 420); g.moveTo(i + 420, 0); g.lineTo(i, 420); g.stroke(); }
+    g.beginPath(); g.arc(150, 210, 62, 0, TAU); g.fillStyle = dos[0]; g.fill(); g.lineWidth = 5; g.strokeStyle = dos[1]; g.stroke();
+    for (let i = 0; i < 8; i++) { g.beginPath(); g.arc(150 + 38 * Math.cos(i * TAU / 8), 210 + 38 * Math.sin(i * TAU / 8), 7, 0, TAU); g.fillStyle = dos[1]; g.fill(); } return c;
+  }
+  rr(g, 5, 5, 290, 410, 20); g.lineWidth = 5; g.strokeStyle = ui.bord; g.globalAlpha = .7; g.stroke(); g.globalAlpha = 1;
+  const p = new Path2D(SUITS[carte.s]); g.fillStyle = carte.s === 1 || carte.s === 2 ? ui.rouge : ui.noir;
+  const signe = (x, y, k) => { g.save(); g.translate(x, y); g.scale(k, k); g.translate(-12, -12); g.fill(p); g.restore(); };
+  for (let i = 0; i < 2; i++) { g.save(); if (i) { g.translate(300, 420); g.rotate(Math.PI); } g.font = '78px Caprasimo, Georgia, serif'; g.textAlign = 'center'; g.fillText(carte.r, carte.r === '10' ? 60 : 50, 86); signe(50, 120, 1.900); g.restore(); }
+  signe(150, 210, 6); return c;
+}
+
+export function creerScene(canvas) {
+  const rendu = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); let ratio = Math.min(devicePixelRatio, 2);
+  rendu.setPixelRatio(ratio); rendu.toneMapping = THREE.ACESFilmicToneMapping; rendu.shadowMap.enabled = true; rendu.shadowMap.type = THREE.PCFSoftShadowMap; rendu.shadowMap.autoUpdate = false;
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(36, 1, 1, 260); scene.background = new THREE.Color('#000'); scene.fog = new THREE.Fog('#000', 40, 90);
+  const pm = new THREE.PMREMGenerator(rendu), soleil = new THREE.DirectionalLight('#fff', 1), ciel = new THREE.HemisphereLight('#fff', '#fff', 0); soleil.castShadow = true;
+  soleil.shadow.mapSize.set(2048, 2048); Object.assign(soleil.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 2, far: 48 }); soleil.shadow.bias = -.0004; soleil.shadow.normalBias = .03; soleil.shadow.radius = 4; scene.add(soleil, ciel);
+  const feux = [0, 1, 2].map(() => { const l = new THREE.PointLight('#fff', 0, 20, 1.7); scene.add(l); return l; });
+  const ctl = new OrbitControls(cam, canvas); Object.assign(ctl, { enableDamping: true, dampingFactor: .09, maxPolarAngle: 1.05, minDistance: 9, maxDistance: 80, screenSpacePanning: false, autoRotateSpeed: .55 });
+
+  // --- animations : une durée est multipliée par l'allure choisie
+  const actifs = new Set(); let besoin = 2, date = 0, allure = 1;
+  const sale = () => { besoin = 2; }, ombres = () => { rendu.shadowMap.needsUpdate = true; sale(); }, doux = t => t * t * (3 - 2 * t);
+  const anime = (ms, f, e = doux, bouge = false) => new Promise(ok => { if (ms <= 0) { f(1); sale(); return ok(); } actifs.add({ ms, f, e, ok, t: 0, bouge }); });
+  const jeu = (ms, f, e) => anime(ms * allure, f, e, true);
+  const fx = creerEffets(scene, anime);
+
+  // --- biome courant
+  const prets = {}; let bio = null, idBio = '';
+  function choisirBiome(id) {
+    if (id === idBio) return; if (bio) { scene.remove(bio.decor, bio.cadre); }
+    const d = BIOMES[id]; if (!prets[id]) { const p = prets[id] = d.creer(); p.reflets = pm.fromScene(p.env === 'studio' ? new RoomEnvironment(rendu) : p.env, .03).texture; }
+    bio = prets[id]; idBio = id; scene.add(bio.decor, bio.cadre); scene.environment = bio.reflets; scene.background.set(bio.fond); scene.fog.color.set(bio.fond); rendu.toneMappingExposure = bio.expo;
+    soleil.color.set(bio.soleil[0]); soleil.intensity = bio.soleil[1]; soleil.position.set(...bio.soleil[2]); ciel.intensity = bio.ciel?.[2] || 0; if (bio.ciel) { ciel.color.set(bio.ciel[0]); ciel.groundColor.set(bio.ciel[1]); }
+    feux.forEach((l, i) => { const f = bio.lampes?.[i]; l.intensity = f ? f[1] : 0; if (f) { l.color.set(f[0]); l.position.set(...f[2]); l.distance = f[3]; } });
+    fx.vider(); vider(); dos.material = matCarte(null); if (n) construire(n); ombres();
+  }
+
+  // --- plateau
+  let n = 0, L = 0, trou = .24, groupe = null, formes = [], regard = 0; const billes = [], pieux = [];
+  const angle = g => g * TAU / L, pt = (r, a, y = 0) => new THREE.Vector3(-r * Math.sin(a), y, r * Math.cos(a)); // g = trou global, sens horaire
+  const pasC = () => Math.min(.86, Math.max(trou * 3.1, .4)), rCouloir = k => RP - Math.max(.8, trou * 3.5) - k * pasC(), aReserve = b => (b - (B - 1) / 2) * trou * 3.1 / RR;
+  const place = (j, b, p) => p < 0 ? pt(RR, j * TAU / n + aReserve(b)) : p > L ? pt(rCouloir(p - L - 1), j * TAU / n) : pt(RP, angle(j * C + p));
+  function construire(nb) {
+    if (groupe) { scene.remove(groupe); groupe.traverse(o => { if (o.isMesh && o.userData.jetable) { o.geometry.dispose(); [].concat(o.material).forEach(m => { if (m.userData.jetable) { m.map?.dispose(); m.dispose(); } }); } }); }
+    n = nb; L = n * C; trou = Math.min(.32, TAU * RP / L * .36); groupe = new THREE.Group(); scene.add(groupe); billes.length = pieux.length = 0;
+    const pas = TAU / L, k0 = -Math.floor((C - 1) / 2), a0 = (k0 - .5) * pas, a1 = (k0 + C - .5) * pas, S = new THREE.Shape(); // repère du secteur : (x, -z), couloir au milieu
+    const N = Math.max(8, Math.ceil((a1 - a0) * 22)), xy = (r, a) => [-r * Math.sin(a), -r * Math.cos(a)];
+    for (let i = 0; i <= N; i++) { const q = xy(REXT, a0 + (a1 - a0) * i / N); i ? S.lineTo(...q) : S.moveTo(...q); }
+    for (let i = N; i >= 0; i--) S.lineTo(...xy(RINT, a0 + (a1 - a0) * i / N));
+    const perce = (r, a, t = trou) => { const h = new THREE.Path(), [x, y] = xy(r, a); for (let i = 0; i <= 22; i++) { const f = i / 22 * TAU; i ? h.lineTo(x + t * Math.cos(f), y + t * Math.sin(f)) : h.moveTo(x + t, y); } S.holes.push(h); };
+    for (let k = k0; k < k0 + C; k++) perce(RP, k * pas);
+    for (let k = 0; k < B; k++) { perce(rCouloir(k), 0); perce(RR, aReserve(k)); }
+    const bz = .035, geo = new THREE.ExtrudeGeometry(S, { depth: EP - .1 - bz, bevelThickness: bz, bevelSize: bz, bevelOffset: -bz - bio.fente, bevelSegments: 2, curveSegments: 1 });
+    geo.translate(0, 0, -(EP - .1 - bz) - bz); geo.rotateX(-Math.PI / 2);
+    const P = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); if (bio.polaire) uv.setXY(i, Math.atan2(-x, z) / TAU + .5, (Math.hypot(x, z) - RINT) / (REXT - RINT)); else if (bio.partage) uv.setXY(i, x / 8, z / 8); }
+    for (let i = 0; i < n; i++) { const f = bio.face(i); if (!bio.partage) f.userData.jetable = true; const m = new THREE.Mesh(geo, [f, bio.creux]); m.rotation.y = -i * TAU / n; m.receiveShadow = true; m.userData.jetable = true; groupe.add(m); }
+    const f = new THREE.Mesh(new THREE.RingGeometry(RINT, REXT, 96), bio.fondTrou); f.rotation.x = -Math.PI / 2; f.position.y = -trou * 1.15; f.userData.jetable = true; groupe.add(f);
+    // gravures et filets de couleur
+    const T = 2048, c = toile(T), g = c.getContext('2d'), k = T / 20.4, X = (r, a) => T / 2 - r * Math.sin(a) * k, Y = (r, a) => T / 2 + r * Math.cos(a) * k, texte = Math.min(.37, trou * 1.5);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = bio.encre;
+    for (let q = 0; q < L; q++) { const a = angle(q), r = RP + trou + texte * .78, u = q % C === 0; g.save(); g.translate(X(r, a), Y(r, a)); g.rotate(a); g.font = `${u ? 700 : 600} ${texte * k}px Figtree, system-ui, sans-serif`; g.fillText(q % C + 1, 0, u ? texte * .12 * k : 0); g.restore(); }
+    for (let j = 0; j < n; j++) {
+      g.save(); g.translate(T / 2, T / 2); g.rotate(j * TAU / n); g.strokeStyle = g.fillStyle = JOUEURS[j].c; g.lineWidth = Math.max(.06, trou * .3) * k;
+      const w = trou * 1.62, h0 = rCouloir(0) + pasC() / 2, h1 = rCouloir(B - 1) - pasC() / 2; g.globalAlpha = .2; g.fillRect(-w * k, h1 * k, 2 * w * k, (h0 - h1) * k); g.globalAlpha = 1; g.strokeRect(-w * k, h1 * k, 2 * w * k, (h0 - h1) * k);
+      g.lineWidth *= .55; for (let i = 1; i < B; i++) { const y = (h1 + (h0 - h1) * i / B) * k; g.beginPath(); g.moveTo(-w * k, y); g.lineTo(w * k, y); g.stroke(); }
+      g.lineWidth = trou * .42 * k; g.beginPath(); g.arc(0, RP * k, trou * 1.26 * k, 0, TAU); g.stroke();
+      const e = aReserve(B - 1) + trou * .4 / RR; g.lineCap = 'round'; const arc = () => { g.beginPath(); g.arc(0, 0, RR * k, Math.PI / 2 - e, Math.PI / 2 + e); g.stroke(); }; g.lineWidth = trou * 3.1 * k; arc(); g.lineWidth = trou * 2.55 * k; g.globalCompositeOperation = 'destination-out'; arc(); g.globalCompositeOperation = 'source-over'; g.globalAlpha = .3; arc(); g.restore();
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const { lum, ...md } = bio.decal;
+    const dm = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, ...md, ...(lum ? { emissiveMap: t, emissive: '#fff', emissiveIntensity: lum } : {}) }); dm.userData.jetable = true;
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 20.4), dm); d.rotation.x = -Math.PI / 2; d.position.y = .003; d.receiveShadow = true; d.userData.jetable = true; groupe.add(d);
+    for (let j = 0; j < n; j++) {
+      billes.push(Array.from({ length: B }, (_, b) => { const s = figurine(idBio, formeValide(idBio, formes[j]?.[idBio], j), j); s.scale.setScalar(trou * TAILLE); s.rotation.y = regard + Math.sin(b * 5 + j * 3) * .22; groupe.add(s); return s; }));
+      const m = bio.pieu(j); m.scale.setScalar(trou * TAILLE); m.position.copy(place(j, 0, 0)); m.rotation.y = -j * TAU / n; m.visible = false; groupe.add(m); pieux.push(m);
+    }
+    repere.scale.setScalar(trou); if (dernier?.n === n) placer(dernier); ombres();
+  }
+  let dernier = null;
+  const placer = e => { dernier = e; e.j.forEach((x, j) => { x.billes.forEach((p, b) => billes[j][b].position.copy(place(j, b, p))); pieux[j].visible = x.billes.some(p => p === 0 || p === e.L); }); ombres(); };
+
+  // --- cartes au centre
+  const cache = {}, W = 2.5, H = 3.5, plan = new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2), yT = -EP + .03;
+  const matCarte = c => cache[idBio + (c ? c.r + c.s : 'dos')] ??= (() => { const t = new THREE.CanvasTexture(dessinCarte(c, BIOMES[idBio])); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.MeshStandardMaterial({ map: t, alphaTest: .5, roughness: .55, side: THREE.DoubleSide, envMapIntensity: .7 }); })();
+  const rs = new THREE.Shape(), a = W / 2, h = H / 2, r = .2; rs.moveTo(-a + r, -h); rs.lineTo(a - r, -h); rs.quadraticCurveTo(a, -h, a, -h + r); rs.lineTo(a, h - r); rs.quadraticCurveTo(a, h, a - r, h); rs.lineTo(-a + r, h); rs.quadraticCurveTo(-a, h, -a, h - r); rs.lineTo(-a, -h + r); rs.quadraticCurveTo(-a, -h, -a + r, -h);
+  const bloc = new THREE.Mesh(new THREE.ExtrudeGeometry(rs, { depth: 1, bevelEnabled: false }).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#d9d0be', roughness: .8 })), dos = new THREE.Mesh(plan, bloc.material), pile = new THREE.Group(), centre = new THREE.Group(); scene.add(centre);
+  pile.add(bloc, dos); pile.position.set(-1.45, -EP + .012, 0); pile.rotation.y = .07; bloc.castShadow = dos.receiveShadow = true; centre.add(pile);
+  const pioche = f => { bloc.scale.y = .08 + .45 * f; dos.position.y = bloc.scale.y + .006; ombres(); }; pioche(1);
+  const defausse = []; function vider() { while (defausse.length) centre.remove(defausse.pop()); ombres(); }
+  function poser(j, carte, ms) {
+    const m = new THREE.Mesh(plan, matCarte(carte)); m.castShadow = m.receiveShadow = true; centre.add(m); defausse.push(m);
+    if (defausse.length > 9) centre.remove(defausse.shift()); defausse.forEach((x, i) => { if (x !== m) x.position.y = yT + i * .012; });
+    const d = pt(12.5, j * TAU / n + regard, 2.5), f = new THREE.Vector3(1.4 + (Math.random() - .5) * .3, yT + defausse.length * .012, (Math.random() - .5) * .3), r0 = -j * TAU / n - regard, r1 = (Math.random() - .5) * .3, tour = Math.atan2(Math.sin(r0 - r1), Math.cos(r0 - r1));
+    return jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * 1.6; m.rotation.y = r1 + tour * (1 - t); });
+  }
+
+  // --- repères des coups possibles
+  const repere = new THREE.Group(), anneau = new THREE.RingGeometry(1.55, 2, 40).rotateX(-Math.PI / 2); scene.add(repere); let pulse = false;
+  function montrer(liste) {
+    repere.clear(); pulse = liste.length > 0 && !calme;
+    for (const { j, b, p } of liste) for (const [m, col] of [[1, '#ffffff'], [0, '#0b1216']]) { const x = new THREE.Mesh(anneau, new THREE.MeshBasicMaterial({ color: col, transparent: true, depthTest: !m, toneMapped: false, fog: false })); x.position.copy(place(j, b, p)).divideScalar(trou); x.position.y = m ? .14 : .08; x.renderOrder = m ? 3 : 2; x.scale.setScalar(m ? 1 : 1.12); repere.add(x); }
+    sale();
+  }
+  const v = new THREE.Vector3(), ecran = (j, b, p) => { v.copy(place(j, b, p)).project(cam); const q = canvas.getBoundingClientRect(); return { x: (v.x + 1) / 2 * q.width + q.left, y: (1 - v.y) / 2 * q.height + q.top }; };
+
+  // --- mouvements et effets
+  const effet = (nom, j, b, p) => { if (bio.effets[nom]) bio.effets[nom](fx, place(j, b, p).setY(.12), JOUEURS[j].c); };
+  async function sauts(j, b, chemin, ms, tic) {
+    const m = billes[j][b], r0 = m.rotation.y; pieux[j].visible = dernier.j[j].billes.some(p => p === 0 || p === L);
+    for (const p of chemin) { const d = m.position.clone(), f = place(j, b, p), h = trou * (1.6 + d.distanceTo(f) * .5), cap = Math.atan2(f.x - d.x, f.z - d.z); await jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * h; m.rotation.y = cap; m.rotation.x = Math.sin(t * Math.PI) * .22; }, t => t); tic?.(p === chemin.at(-1), p); }
+    m.rotation.set(0, r0, 0);
+  }
+  function vol(j, b, p, ms, haut = 2.2, o = {}) {
+    if (o === 'prise') { o = BIOMES[idBio].prise; haut = o.haut; }
+    const m = billes[j][b], d = m.position.clone(), f = place(j, b, p), c = JOUEURS[j].c;
+    return jeu(ms, t => { m.position.lerpVectors(d, f, t); const s = Math.sin(t * Math.PI); if (o.vrille) { const a = t * TAU * o.vrille; m.position.x += Math.cos(a) * s * 1.1; m.position.z += Math.sin(a) * s * 1.1; } m.position.y += s * haut; m.rotation.x = o.roule ? Math.sin(t * Math.PI) * 2.5 : 0; m.rotation.z = o.roule ? s * 1.6 : 0; if (t >= 1) m.rotation.x = m.rotation.z = 0; if (t > .04 && t < .97) bio.effets.traine(fx, m.position, c); }, t => t);
+  }
+
+  // --- boucle : pleine cadence en action, 30 images/s au repos, rien si la scène est figée
+  let reste = 0, temps = 0, lent = 0, vite = 0; const base = new THREE.Vector3();
+  function boucle(ms) {
+    requestAnimationFrame(boucle); const brut = ms - date || 16, dt = Math.min(50, brut); date = ms; let bouge = false;
+    for (const a of [...actifs]) { a.t = Math.min(1, a.t + dt / a.ms); a.f(a.e(a.t)); bouge ||= a.bouge; if (a.t >= 1) { actifs.delete(a); a.ok(); } }
+    if (bouge) rendu.shadowMap.needsUpdate = true;
+    if (pulse) { const k = .55 + .45 * Math.sin(ms / 190); repere.children.forEach((x, i) => { if (!(i & 1)) x.material.opacity = k; }); }
+    if (ctl.enabled && ctl.update(dt / 1000)) sale(); const vif = actifs.size || pulse || besoin > 0; reste += dt; if (!vif && reste < 31) return;
+    const s = Math.min(.06, reste / 1000); reste = 0; temps += s; if (!calme) bio?.maj(temps, s, fx);
+    const hp = rendu.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)), nbp = fx.maj(s, hp); if (!vif && !nbp && (calme || idBio === 'atelier')) return;
+    if (besoin > 0) besoin--; const dc = cam.position.distanceTo(ctl.target); if (bio) { scene.fog.near = dc + bio.brume[0]; scene.fog.far = dc + bio.brume[1]; bio.brumer?.(scene.fog.near, scene.fog.far); }
+    const f = calme ? 0 : fx.etat.force; base.copy(cam.position); if (f) { cam.position.x += (Math.random() - .5) * f; cam.position.y += (Math.random() - .5) * f; cam.position.z += (Math.random() - .5) * f; }
+    rendu.render(scene, cam); cam.position.copy(base);
+    if (actifs.size && brut < 200) { brut > 30 ? lent++ : vite++; if (lent + vite > 90) { if (lent > 45 && ratio > 1) { ratio = Math.max(1, ratio - .35); rendu.setPixelRatio(ratio); rendu.setSize(w, hh, false); fx.etat.qualite = Math.max(.45, fx.etat.qualite - .25); } lent = vite = 0; } } // s'allège si l'appareil peine
+  }
+  // Aperçu d'une figurine : rendue à part, puis copiée dans une petite image
+  let aRefaire = false; // une seule remise à l'écran après une série d'aperçus
+  const vues = {}, petite = new THREE.Scene(), camP = new THREE.PerspectiveCamera(27, 1, 1, 40), clair = new THREE.DirectionalLight('#fff4e0', 2.6); petite.add(clair, new THREE.HemisphereLight('#ffffff', '#8a7a6a', .8)); clair.position.set(-4, 7, 6); camP.position.set(1.8, 4.6, 9.9); camP.lookAt(0, 1.95, 0);
+  function apercu(j, forme = formeValide(idBio, formes[j]?.[idBio], j)) {
+    return vues[idBio + forme + j] ??= (() => { const T = 200, f = figurine(idBio, forme, j), c = toile(T); petite.environment = scene.environment; petite.add(f); const r = rendu.getPixelRatio(), om = rendu.shadowMap.needsUpdate; rendu.shadowMap.needsUpdate = false; rendu.setPixelRatio(1); rendu.setSize(T, T, false); rendu.render(petite, camP); c.getContext('2d').drawImage(canvas, 0, 0); petite.remove(f); rendu.setPixelRatio(r); rendu.setSize(w, hh, false); rendu.shadowMap.needsUpdate = om; if (!aRefaire) { aRefaire = true; queueMicrotask(() => { aRefaire = false; rendu.render(scene, cam); sale(); }); } return c.toDataURL(); })();
+  }
+  // --- cadrage : la plus petite distance où tout le plateau tient entre les panneaux
+  let marges = { h: 60, b: 200, d: 0 }, dessus = false, libre = false, accueil = false, w = 1, hh = 1;
+  const pose = (d, el) => new THREE.Vector3(0, Math.sin(el) * d, Math.cos(el) * d);
+  function cadrer(ms = 600) {
+    libre = false; const dispo = hh - marges.h - marges.b, large = w - marges.d, el = accueil ? .66 : dessus ? 1.54 : large < dispo * 1.05 ? 1 : .8, cible = new THREE.Vector3(), test = new THREE.PerspectiveCamera(cam.fov, w / hh, 1, 200), R = accueil ? 10.1 : 10.5; let d = 15, bas = 0;
+    for (; d < 78; d += .5) {
+      test.position.copy(pose(d, el)); test.lookAt(cible); test.updateMatrixWorld(); let y0 = 9, y1 = -9, x = 0;
+      for (let i = 0; i < 24; i++) { const q = pt(R, i * TAU / 24).project(test); x = Math.max(x, Math.abs(q.x)); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      bas = (y0 + y1) / 2; if (x * w < large - 4 && (y1 - y0) / 2 * hh < dispo - 24) break;
+    }
+    cam.setViewOffset(w, hh, marges.d / 2, (marges.b - marges.h) / 2 - bas * hh / 2, w, hh); return viser(pose(d, el).applyAxisAngle(new THREE.Vector3(0, 1, 0), regard), cible, ms);
+  }
+  let cible = null;
+  function viser(p, c, ms) {
+    if (cible) actifs.delete(cible); const p0 = cam.position.clone(), c0 = ctl.target.clone(), s0 = new THREE.Spherical().setFromVector3(p0.clone().sub(c0)), s1 = new THREE.Spherical().setFromVector3(p.clone().sub(c)); s1.theta = s0.theta + Math.atan2(Math.sin(s1.theta - s0.theta), Math.cos(s1.theta - s0.theta)); if (!(s0.radius > 1)) { s0.copy(s1); }
+    ctl.enabled = false; ctl.autoRotate = false; const q = new THREE.Spherical();
+    return new Promise(ok => { const f = t => { q.set(s0.radius + (s1.radius - s0.radius) * t, s0.phi + (s1.phi - s0.phi) * t, s0.theta + (s1.theta - s0.theta) * t); ctl.target.lerpVectors(c0, c, t); cam.position.setFromSpherical(q).add(ctl.target); cam.lookAt(ctl.target); if (t >= 1) { ctl.enabled = !accueil; ctl.autoRotate = accueil && !calme; if (accueil) ctl.enabled = true; ctl.maxPolarAngle = 1.05; ctl.update(); cible = null; } }; if (ms <= 0) { f(1); sale(); return ok(); } cible = { ms, f, e: doux, ok, t: 0 }; actifs.add(cible); });
+  }
+  // Tourne la table pour mettre le joueur j devant soi ; figurines et cartes lui font face
+  function tourner(j, ms = 800) {
+    if (!n) return Promise.resolve();
+    const v = -j * TAU / n, d = Math.atan2(Math.sin(v - regard), Math.cos(v - regard)); if (Math.abs(d) < .001) return Promise.resolve(); regard += d; const L0 = billes.flat().map(m => [m, m.rotation.y]), c0 = centre.rotation.y;
+    anime(ms, t => { for (const [m, r] of L0) m.rotation.y = r + d * t; centre.rotation.y = c0 + d * t; }, doux, true); return cadrer(ms);
+  }
+  const suivre = (j, b, p, ms) => { const c = place(j, b, p).multiplyScalar(.8), d = cam.position.clone().sub(ctl.target).normalize().multiplyScalar(17); return viser(c.clone().add(d), c, ms * allure); };
+  function taille(m) { marges = m || marges; w = innerWidth; hh = innerHeight; rendu.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); if (n && !libre) cadrer(0); sale(); }
+  ctl.addEventListener('start', () => { libre = true; ctl.autoRotate = false; }); requestAnimationFrame(boucle);
+  return { apercu, tourner, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
+}

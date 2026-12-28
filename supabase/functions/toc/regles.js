@@ -1,0 +1,25 @@
+// Toutes les règles modifiables sont ici. Le moteur lit ce fichier et rien d'autre.
+export const REGLES = {
+  casesParJoueur: 16,                  // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
+  billes: 4,
+  departLance: false,                  // true : chacun commence avec deux pions déjà sortis
+  distributions: [5, 4, 4],            // cartes données à chaque manche, puis on remélange
+  paquets: n => (n > 4 ? 2 : 1),       // 2 jeux de 52 cartes à partir de 5 joueurs
+  passerLesAutres: false,              // on ne passe jamais au-dessus d'une bille adverse
+  passerSesBilles: true,               // on peut passer au-dessus de ses propres billes (sauf pieu)
+  valetEntreAdverses: true,            // le Valet peut aussi permuter deux pions adverses entre eux
+  // Sans coup possible : bloqué par un pieu, on jette une carte par tour ; sinon on jette toute sa main
+  bloqueParPieu: 'une', bloqueSansPieu: 'toutes',
+  // sort : fait sortir une bille ; avance : nombre de cases (négatif = recule) ; echange : permute deux pions de la piste, sauf les pieux adverses
+  cartes: {
+    A: { sort: true, avance: 1, aide: 'Sort / 1' },
+    2: { avance: 2, aide: '+2' }, 3: { avance: 3, aide: '+3' }, 4: { avance: -4, aide: 'Recule 4' },
+    5: { avance: 5, aide: '+5' }, 6: { avance: 6, aide: '+6' }, 7: { avance: 7, aide: '+7' },
+    8: { avance: 8, aide: '+8' }, 9: { avance: 9, aide: '+9' }, 10: { avance: 10, aide: '+10' },
+    V: { echange: true, aide: 'Échange' }, D: { avance: 12, aide: '+12' }, R: { sort: true, avance: 13, aide: 'Sort / 13' },
+  },
+};
+export const JOUEURS = [
+  { nom: 'Jaune', c: '#f5a300' }, { nom: 'Rouge', c: '#c9242b' }, { nom: 'Vert', c: '#128a57' }, { nom: 'Bleu', c: '#1f4fc4' },
+  { nom: 'Violet', c: '#7d3bb0' }, { nom: 'Orange', c: '#e8540c' }, { nom: 'Blanc', c: '#f4f1ea' }, { nom: 'Turquoise', c: '#12b5b8' },
+];
