@@ -35,6 +35,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 <style>
 #accueil{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;align-items:center}
 #accueil>*{pointer-events:auto;width:100%;max-width:520px}
+#titre{position:relative}#titre #version{display:block;position:absolute;top:calc(18px + env(safe-area-inset-top));right:20px;margin:0;font-size:14px}
 #titre{padding:calc(18px + env(safe-area-inset-top)) 20px 0;pointer-events:none!important}#titre p{margin:4px 0 0;font-size:17px;font-weight:600;text-shadow:0 1px 6px var(--nuit)}#titre h1{color:var(--accent)}
 #choix{padding:16px 20px calc(18px + env(safe-area-inset-bottom));background:var(--panneau);border-radius:26px 26px 0 0;display:grid;gap:12px}
 #biomes{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
@@ -58,7 +59,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 @media(max-height:680px){#choix{gap:9px;padding:12px 20px calc(12px + env(safe-area-inset-bottom))}#titre h1{font-size:44px}#titre p{display:none}#titre{padding-top:calc(12px + env(safe-area-inset-top))}#equipe img{width:42px;height:42px}.gros,.creux{height:48px}}
 </style>
 <section id="accueil">
-  <div id="titre"><h1>Toc</h1><p id="mot"></p></div>
+  <div id="titre"><h1>Toc</h1><p id="mot"></p><p id="version"></p></div>
   <div id="choix">
     <div id="biomes" role="group" aria-label="Biome"></div>
     <div class="seg" id="mode" role="group" aria-label="Façon de jouer"><button id="solo">Solo</button><button id="ensemble">Un téléphone</button><button id="distance">En ligne</button></div>
@@ -117,7 +118,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 .carte small{font-size:13px;font-weight:600;color:var(--petit);line-height:1.050;letter-spacing:-.01em}
 #main.attend .carte{transform:translateX(var(--x)) translateY(calc(var(--y) + 26px)) rotate(var(--r));filter:brightness(.72)}
 .carte.non{filter:brightness(.5)}#main .carte.choisie{transform:translateX(var(--x)) translateY(calc(var(--y) - 20px));box-shadow:0 0 0 3px var(--texte),0 12px 22px #000a;z-index:2}
-@media(min-aspect-ratio:1/1) and (max-height:560px){#partie header{left:50%}#partie footer{left:50%}#compter{top:12px}#mesure{top:12px;right:52%}#accueil{align-items:flex-end}#accueil>*{width:52%}#titre{position:fixed;left:0;top:0}#choix{margin-top:auto;border-radius:26px 0 0 0}}
+@media(min-aspect-ratio:1/1) and (max-height:560px){#partie header{left:50%}#partie footer{left:50%}#compter{top:12px}#mesure{top:12px;right:52%}#accueil{align-items:flex-end}#accueil>*{width:52%}#titre{position:fixed;left:0;top:0;width:48%}#choix{margin-top:auto;border-radius:26px 0 0 0}}
 </style>
 <section id="partie" hidden><div id="cadre"></div><b id="a-toi" hidden></b>
   <header><button class="rond" id="ouvrir" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><ul id="joueurs"></ul><button class="rond" id="allure" aria-label="Changer la vitesse">×1</button></header>

@@ -44,7 +44,9 @@ npm test
 npm run serveur
 ```
 
-Augmente aussi `VERSION` dans `docs/regles.js` : les téléphones encore ouverts sur les anciennes règles se rechargent seuls. Puis redéploie la fonction et envoie le site : les deux doivent toujours avoir les mêmes règles. Les parties en cours peuvent être perdues si le nombre de trous change.
+L'accueil affiche `VERSION.MISE_A_JOUR` : ajoute 1 à `MISE_A_JOUR` (`docs/app.js`) à chaque mise en ligne.
+
+Quand les règles changent, augmente aussi `VERSION` dans `docs/regles.js` : les téléphones encore ouverts sur les anciennes règles se rechargent seuls. Puis redéploie la fonction et envoie le site : les deux doivent toujours avoir les mêmes règles. Les parties en cours peuvent être perdues si le nombre de trous change.
 
 ## Comment c'est protégé
 
