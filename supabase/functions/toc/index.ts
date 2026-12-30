@@ -35,7 +35,7 @@ function vue(p: Partie, moi: number, depuis = -1) {
   return {
     code: p.code, statut: p.statut, n: p.n, equipe: p.equipe, groupe: p.groupe ?? null, version: p.version, seq: p.seq, moi, hote: hoteDe(p),
     sieges: p.sieges.map((s) => ({ nom: s.nom, formes: s.formes, humain: !!s.cle, absent: !!s.absent })),
-    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === 'fini' ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, cartes: x.main.length })) },
+    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === 'fini' ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, cartes: x.main.length })) },
     coups: p.coups.filter((c) => c.s > depuis),
   };
 }
@@ -43,7 +43,7 @@ function vue(p: Partie, moi: number, depuis = -1) {
 // deno-lint-ignore no-explicit-any
 function tour(p: Partie, j: number, i: number | 'toutes', c: any, auto: boolean) {
   const e = p.etat, manche = e.manche, par = c ? null : analyser(e, j).par, cartes = jouer(e, j, i, c);
-  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x: any) => x.main.length)) : 0 });
+  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x: any) => x.main.length)) : 0, donneur: e.donneur, num: e.donne });
   p.coups = p.coups.slice(-GARDES); if (e.gagnant >= 0) p.statut = 'fini';
 }
 function avancer(p: Partie) { // fait jouer les places automatiques jusqu'à ce qu'on attende une personne présente
@@ -61,7 +61,7 @@ const signalerEchange = (p: Partie) => { p.coups.push({ s: ++p.seq, troc: true }
 // deno-lint-ignore no-explicit-any
 function commencer(p: Partie) {
   const pris = new Set(p.sieges.map((s) => s.nom)), libres = PRENOMS.filter((x) => !pris.has(x));
-  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); p.etat = nouvelle(p.n, REGLES.departLance, p.equipe); p.etat.tour = hasard(p.n); p.etat.qui = p.sieges.map((s) => (s.cle ? s.nom : null)); p.coups = [{ s: ++p.seq, debut: true, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
+  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); p.etat = nouvelle(p.n, REGLES.departLance, p.equipe); p.etat.qui = p.sieges.map((s) => (s.cle ? s.nom : null)); p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
 }
 
 function taille(p: Partie, n: number) { // change le nombre de places sans perdre personne ; en équipe, toujours 4, 6 ou 8

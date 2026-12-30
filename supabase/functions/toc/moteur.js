@@ -9,19 +9,29 @@ const RANGS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'V', 'D', 'R']
 export function melanger(t) { for (let i = t.length - 1; i > 0; i--) { const k = Math.random() * (i + 1) | 0; [t[i], t[k]] = [t[k], t[i]]; } return t; }
 export const equipePossible = n => n >= 4 && n % 2 === 0;
 export function nouvelle(n, lancee = false, equipe = false) {
-  const L = n * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, j: Array.from({ length: n }, () => ({ billes: Array(R.billes).fill(-1), main: [] })) };
+  const L = n * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, j: Array.from({ length: n }, () => ({ billes: Array(R.billes).fill(-1), main: [] })) };
   if (lancee) for (let j = 0; j < n; j++) {
     e.j[j].billes[0] = 0;
     let p; do p = 3 + Math.random() * (L - 8) | 0; while (globale(e, j, p) % C === 0 || occupant(e, globale(e, j, p)));
     e.j[j].billes[1] = p;
   }
+  e.tirage = tirer(n); e.donneur = e.tirage.at(-1).gagnant;
   distribuer(e); return e;
 }
+// Tirage au sort : chacun prend une carte, la plus petite l'emporte ; à égalité, les ex æquo retirent.
+// Renvoie les tours successifs : [{ cartes: { joueur: carte }, gagnant }], gagnant = -1 s'il faut retirer
+export const valeur = c => RANGS.indexOf(c.r) + 1;
+export function tirer(n) {
+  const T = [], paquet = melanger(RANGS.flatMap(r => [0, 1, 2, 3].map(s => ({ r, s })))); let en = Array.from({ length: n }, (_, j) => j);
+  while (en.length > 1) { const cartes = {}; for (const j of en) cartes[j] = paquet.pop(); const m = Math.min(...en.map(j => valeur(cartes[j]))); en = en.filter(j => valeur(cartes[j]) === m); T.push({ cartes, gagnant: en.length === 1 ? en[0] : -1 }); }
+  return T;
+}
+export const nbDonnes = n => 1 + Math.floor((52 * R.paquets(n) / n - R.premiereMain) / R.autresMains); // mains jouées avec un paquet
 export function distribuer(e) {
-  const k = e.manche % R.distributions.length;
-  if (!k) { e.pioche = []; for (let p = 0; p < R.paquets(e.n); p++) for (let s = 0; s < 4; s++) for (const r of RANGS) e.pioche.push({ r, s }); melanger(e.pioche); }
-  for (const j of e.j) j.main = e.pioche.splice(0, R.distributions[k]);
-  e.manche++; e.recu = null; if (e.equipe) { e.phase = 'echange'; e.dons = Array(e.n).fill(null); }
+  const neuf = !e.manche || e.pioche.length < R.autresMains * e.n;
+  if (neuf) { if (e.manche) e.donneur = ((e.donneur ?? e.n - 1) + 1) % e.n; e.donne = 0; e.pioche = []; for (let p = 0; p < R.paquets(e.n); p++) for (let s = 0; s < 4; s++) for (const r of RANGS) e.pioche.push({ r, s }); melanger(e.pioche); }
+  for (const j of e.j) j.main = e.pioche.splice(0, neuf ? R.premiereMain : R.autresMains);
+  e.manche++; e.donne = (e.donne ?? 1) + 1; e.donneur ??= e.n - 1; e.tour = (e.donneur + 1) % e.n; e.recu = null; if (e.equipe) { e.phase = 'echange'; e.dons = Array(e.n).fill(null); }
 }
 
 // --- équipes : le partenaire est assis en face

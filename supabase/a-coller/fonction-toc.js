@@ -3,15 +3,18 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 // supabase/functions/toc/regles.js
-var VERSION = 3;
+var VERSION = 4;
 var REGLES = {
   casesParJoueur: 16,
   // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
   billes: 4,
   departLance: false,
   // true : chacun commence avec deux pions déjà sortis
-  distributions: [5, 4, 4],
-  // cartes données à chaque manche, puis on remélange
+  // Tirage au début : la plus petite carte distribue en premier (l'As vaut 1 ; à égalité, on retire).
+  // Le donneur garde le paquet jusqu'au bout, puis passe au suivant. À chaque main, le joueur après lui commence
+  premiereMain: 5,
+  autresMains: 4,
+  // cartes par joueur ; à 4 joueurs, un paquet fait 5 + 4 + 4
   paquets: (n) => n > 4 ? 2 : 1,
   // 2 jeux de 52 cartes à partir de 5 joueurs
   passerLesAutres: false,
@@ -59,7 +62,7 @@ function melanger(t) {
 }
 var equipePossible = (n) => n >= 4 && n % 2 === 0;
 function nouvelle(n, lancee = false, equipe = false) {
-  const L = n * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, j: Array.from({ length: n }, () => ({ billes: Array(REGLES.billes).fill(-1), main: [] })) };
+  const L = n * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, j: Array.from({ length: n }, () => ({ billes: Array(REGLES.billes).fill(-1), main: [] })) };
   if (lancee) for (let j = 0; j < n; j++) {
     e.j[j].billes[0] = 0;
     let p;
@@ -68,18 +71,38 @@ function nouvelle(n, lancee = false, equipe = false) {
     while (globale(e, j, p) % C === 0 || occupant(e, globale(e, j, p)));
     e.j[j].billes[1] = p;
   }
+  e.tirage = tirer(n);
+  e.donneur = e.tirage.at(-1).gagnant;
   distribuer(e);
   return e;
 }
+var valeur = (c) => RANGS.indexOf(c.r) + 1;
+function tirer(n) {
+  const T = [], paquet = melanger(RANGS.flatMap((r) => [0, 1, 2, 3].map((s) => ({ r, s }))));
+  let en = Array.from({ length: n }, (_, j) => j);
+  while (en.length > 1) {
+    const cartes = {};
+    for (const j of en) cartes[j] = paquet.pop();
+    const m = Math.min(...en.map((j) => valeur(cartes[j])));
+    en = en.filter((j) => valeur(cartes[j]) === m);
+    T.push({ cartes, gagnant: en.length === 1 ? en[0] : -1 });
+  }
+  return T;
+}
 function distribuer(e) {
-  const k = e.manche % REGLES.distributions.length;
-  if (!k) {
+  const neuf = !e.manche || e.pioche.length < REGLES.autresMains * e.n;
+  if (neuf) {
+    if (e.manche) e.donneur = ((e.donneur ?? e.n - 1) + 1) % e.n;
+    e.donne = 0;
     e.pioche = [];
     for (let p = 0; p < REGLES.paquets(e.n); p++) for (let s = 0; s < 4; s++) for (const r of RANGS) e.pioche.push({ r, s });
     melanger(e.pioche);
   }
-  for (const j of e.j) j.main = e.pioche.splice(0, REGLES.distributions[k]);
+  for (const j of e.j) j.main = e.pioche.splice(0, neuf ? REGLES.premiereMain : REGLES.autresMains);
   e.manche++;
+  e.donne = (e.donne ?? 1) + 1;
+  e.donneur ??= e.n - 1;
+  e.tour = (e.donneur + 1) % e.n;
   e.recu = null;
   if (e.equipe) {
     e.phase = "echange";
@@ -358,13 +381,13 @@ function vue(p, moi, depuis = -1) {
     moi,
     hote: hoteDe(p),
     sieges: p.sieges.map((s) => ({ nom: s.nom, formes: s.formes, humain: !!s.cle, absent: !!s.absent })),
-    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === "fini" ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x) => ({ billes: x.billes, cartes: x.main.length })) },
+    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === "fini" ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x) => ({ billes: x.billes, cartes: x.main.length })) },
     coups: p.coups.filter((c) => c.s > depuis)
   };
 }
 function tour(p, j, i, c, auto) {
   const e = p.etat, manche = e.manche, par = c ? null : analyser(e, j).par, cartes = jouer(e, j, i, c);
-  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x) => x.main.length)) : 0 });
+  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x) => x.main.length)) : 0, donneur: e.donneur, num: e.donne });
   p.coups = p.coups.slice(-GARDES);
   if (e.gagnant >= 0) p.statut = "fini";
 }
@@ -394,9 +417,8 @@ function commencer(p) {
     if (!s.nom) s.nom = libres.shift() ?? "Auto " + (j + 1);
   });
   p.etat = nouvelle(p.n, REGLES.departLance, p.equipe);
-  p.etat.tour = hasard(p.n);
   p.etat.qui = p.sieges.map((s) => s.cle ? s.nom : null);
-  p.coups = [{ s: ++p.seq, debut: true, billes: p.etat.j.map((x) => [...x.billes]), donne: Math.max(...p.etat.j.map((x) => x.main.length)) }];
+  p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, billes: p.etat.j.map((x) => [...x.billes]), donne: Math.max(...p.etat.j.map((x) => x.main.length)) }];
   p.statut = "jeu";
   avancer(p);
 }
@@ -440,7 +462,7 @@ async function lireGroupe(code) {
   if (!data) throw new Refus("Ce groupe n'existe pas");
   return data;
 }
-var tirer = (k) => Array.from({ length: k }, () => LETTRES[hasard(LETTRES.length)]).join("");
+var tirer2 = (k) => Array.from({ length: k }, () => LETTRES[hasard(LETTRES.length)]).join("");
 var derniers = /* @__PURE__ */ new Map();
 async function modifier(code, f) {
   for (let essai = 0; essai < 6; essai++) {
@@ -492,7 +514,7 @@ async function traiter(d) {
       const sieges = Array.from({ length: n }, vide);
       sieges[0] = { nom, formes: formesPropres(d.formes), cle: await empreinte(jeton), hote: true };
       for (let k = 0; k < 8; k++) {
-        const code = tirer(5), { data, error } = await table().insert({ code, n, sieges, groupe }).select().single();
+        const code = tirer2(5), { data, error } = await table().insert({ code, n, sieges, groupe }).select().single();
         if (!error) return { jeton, vue: vue(data, 0) };
         if (error.code !== "23505") throw error;
       }
@@ -563,7 +585,7 @@ async function traiter(d) {
       const nom = nomPropre(d.nom, 24, "Donne un nom au groupe"), { count } = await base.from("toc_groupes").select("code", { count: "exact", head: true }).gt("cree", new Date(Date.now() - 36e5).toISOString());
       if ((count ?? 0) > 100) throw new Refus("Trop de groupes créés, réessaie dans une heure");
       for (let k = 0; k < 8; k++) {
-        const code = tirer(6), { error } = await base.from("toc_groupes").insert({ code, nom });
+        const code = tirer2(6), { error } = await base.from("toc_groupes").insert({ code, nom });
         if (!error) return { groupe: { code, nom } };
         if (error.code !== "23505") throw error;
       }

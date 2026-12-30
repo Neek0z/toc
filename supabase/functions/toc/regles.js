@@ -1,10 +1,12 @@
 // Toutes les règles modifiables sont ici. Le moteur lit ce fichier et rien d'autre.
-export const VERSION = 3; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
+export const VERSION = 4; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
 export const REGLES = {
   casesParJoueur: 16,                  // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
   billes: 4,
   departLance: false,                  // true : chacun commence avec deux pions déjà sortis
-  distributions: [5, 4, 4],            // cartes données à chaque manche, puis on remélange
+  // Tirage au début : la plus petite carte distribue en premier (l'As vaut 1 ; à égalité, on retire).
+  // Le donneur garde le paquet jusqu'au bout, puis passe au suivant. À chaque main, le joueur après lui commence
+  premiereMain: 5, autresMains: 4,     // cartes par joueur ; à 4 joueurs, un paquet fait 5 + 4 + 4
   paquets: n => (n > 4 ? 2 : 1),       // 2 jeux de 52 cartes à partir de 5 joueurs
   passerLesAutres: false,              // on ne passe jamais au-dessus d'une bille adverse
   passerSesBilles: false,              // ni au-dessus d'un de ses propres pions

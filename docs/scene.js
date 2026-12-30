@@ -51,7 +51,7 @@ export function creerScene(canvas) {
     bio = prets[id]; idBio = id; scene.add(bio.decor, bio.cadre); scene.environment = bio.reflets; scene.background.set(bio.fond); scene.fog.color.set(bio.fond); rendu.toneMappingExposure = bio.expo;
     soleil.color.set(bio.soleil[0]); soleil.intensity = bio.soleil[1]; soleil.position.set(...bio.soleil[2]); ciel.intensity = bio.ciel?.[2] || 0; if (bio.ciel) { ciel.color.set(bio.ciel[0]); ciel.groundColor.set(bio.ciel[1]); }
     feux.forEach((l, i) => { const f = bio.lampes?.[i]; l.intensity = f ? f[1] : 0; if (f) { l.color.set(f[0]); l.position.set(...f[2]); l.distance = f[3]; } });
-    fx.vider(); vider(); dos.material = matCarte(null); if (n) construire(n); ombres();
+    fx.vider(); vider(); dos.material = matCarte(null); if (donneurJ >= 0) donneur(donneurJ, 0); if (n) construire(n); ombres();
   }
 
   // --- repères de jeu : bulle du pieu, secteur du joueur, mains adverses
@@ -118,12 +118,37 @@ export function creerScene(canvas) {
   const bloc = new THREE.Mesh(new THREE.ExtrudeGeometry(rs, { depth: 1, bevelEnabled: false }).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#d9d0be', roughness: .8 })), dos = new THREE.Mesh(plan, bloc.material), pile = new THREE.Group(), centre = new THREE.Group(); scene.add(centre);
   pile.add(bloc, dos); pile.position.set(-1.45, -EP + .012, 0); pile.rotation.y = .07; bloc.castShadow = dos.receiveShadow = true; centre.add(pile);
   const pioche = f => { bloc.scale.y = .08 + .45 * f; dos.position.y = bloc.scale.y + .006; ombres(); }; pioche(1);
-  const defausse = []; function vider() { while (defausse.length) centre.remove(defausse.pop()); ombres(); }
+  const defausse = []; function vider() { while (defausse.length) centre.remove(defausse.pop()); while (tirees?.length) centre.remove(tirees.pop().m); ombres(); }
   function poser(j, carte, ms) {
     const m = new THREE.Mesh(plan, matCarte(carte)); m.castShadow = m.receiveShadow = true; centre.add(m); defausse.push(m);
     if (defausse.length > 9) centre.remove(defausse.shift()); defausse.forEach((x, i) => { if (x !== m) x.position.y = yT + i * .012; });
     const d = j === cachee ? pt(12.5, j * TAU / n + regard, 2.5) : pt(RM, angleMain(j) + regard, EP + .2), f = new THREE.Vector3(1.4 + (Math.random() - .5) * .3, yT + defausse.length * .012, (Math.random() - .5) * .3), r0 = -j * TAU / n - regard, r1 = (Math.random() - .5) * .3, tour = Math.atan2(Math.sin(r0 - r1), Math.cos(r0 - r1));
     return jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * 1.6; m.rotation.y = r1 + tour * (1 - t); });
+  }
+
+  // --- tirage au sort et distribution
+  const tirees = [], versMoi = (j, y = .3) => pt(RM, j * TAU / n + regard, y); // dans le repère du centre, qui fait face au joueur
+  function dessinTirage(c, { ui }) { const k = toile(300, 420), g = k.getContext('2d'); rr(g, 0, 0, 300, 420, 30); g.fillStyle = ui.carte; g.fill(); rr(g, 8, 8, 284, 404, 24); g.lineWidth = 12; g.strokeStyle = ui.bord; g.stroke(); g.fillStyle = c.s === 1 || c.s === 2 ? ui.rouge : ui.noir; g.font = `${c.r === '10' ? 200 : 250}px Caprasimo, Georgia, serif`; g.textAlign = 'center'; g.fillText(c.r, 150, 240); g.save(); g.translate(150, 330); g.scale(5, 5); g.translate(-12, -12); g.fill(new Path2D(SUITS[c.s])); g.restore(); return k; }
+  const matTirage = c => cache[idBio + 'T' + c.r + c.s] ??= (() => { const t = new THREE.CanvasTexture(dessinTirage(c, BIOMES[idBio])); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.MeshStandardMaterial({ map: t, alphaTest: .5, roughness: .55, side: THREE.DoubleSide, envMapIntensity: .7, transparent: true }); })();
+  function tirer(j, carte, ms = 520) { // une carte quitte le paquet et se retourne devant le joueur
+    const m = new THREE.Mesh(plan, dos.material), d = new THREE.Vector3(-1.45, 0, 0), f = versMoi(j), k = Math.min(1.12, TAU * RM / n * .8 / W); m.castShadow = true; m.scale.setScalar(k); centre.add(m); tirees.push({ j, m, k, carte });
+    return jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * 2; const u = t < .5; m.material = u ? dos.material : matTirage(carte); m.rotation.z = (u ? t : t - 1) * Math.PI; });
+  }
+  const garderTirees = L => Promise.all(tirees.filter(x => !L.includes(x.j)).map(x => { const y0 = x.m.position.y; return jeu(260, t => { x.m.scale.setScalar(x.k * (1 - t * .32)); x.m.position.y = y0 - t * .22; }); })); // les autres s'effacent
+  function elire(j) { const x = tirees.findLast(y => y.j === j); fx.onde(place(j, 0, L + 2).setY(.12), '#ffffff', 3, 700); return jeu(420, t => { x.m.scale.setScalar(x.k * (1 + Math.sin(t * Math.PI / 2) * .28)); x.m.position.y = .3 + t * .7; }); }
+  function ranger(L = null, ms = 380) { // les cartes retournent au paquet
+    const R = tirees.filter(x => !L || L.includes(x.j)); return Promise.all(R.map(x => { const d = x.m.position.clone(), f = new THREE.Vector3(-1.45, 0, 0), k = x.m.scale.x; tirees.splice(tirees.indexOf(x), 1); return jeu(ms, t => { x.m.position.lerpVectors(d, f, t); x.m.position.y += Math.sin(t * Math.PI); x.m.scale.setScalar(k * (1 - t * .3)); if (t > .5) x.m.material = dos.material; if (t >= 1) centre.remove(x.m); }); }));
+  }
+  function distribuer(d, k, moi, ms = 950) { // le donneur sert chaque joueur, une carte à la fois
+    const V = [], de = lieuJeton(d).setY(.7), c = Math.min(1.3, (Math.PI / n * RM - .4) * .37) / W; for (let i = 0; i < k; i++) for (let q = 1; q <= n; q++) { const j = (d + q) % n, m = new THREE.Mesh(plan, dos.material), f = j === moi ? pt(12.5, j * TAU / n, 2.2) : pt(RM, angleMain(j), .1 + i * .02); m.visible = false; m.scale.setScalar(c * (j === moi ? 1.5 : 1)); m.rotation.y = -angleMain(j); groupe.add(m); V.push({ m, f, t0: V.length }); }
+    const N = V.length, vol = 7; return jeu(ms, t => { const u = t * (N + vol); for (const x of V) { const p = Math.min(1, Math.max(0, (u - x.t0) / vol)); x.m.visible = p > 0 && t < 1; x.m.position.lerpVectors(de, x.f, p); x.m.position.y += Math.sin(p * Math.PI) * 1.1; } if (t >= 1) for (const x of V) groupe.remove(x.m); }, t => t);
+  }
+  // Jeton du donneur : un petit paquet posé sur le bois, de l'autre côté de son couloir
+  const jeton = new THREE.Group(), jetonBloc = new THREE.Mesh(bloc.geometry, bloc.material), jetonDos = new THREE.Mesh(plan, bloc.material), jetonOr = new THREE.Mesh(new THREE.TorusGeometry(1.95, .13, 8, 44).rotateX(Math.PI / 2).translate(0, .08, 0), orMat); jetonBloc.scale.y = .5; jetonDos.position.y = .507; jetonBloc.castShadow = jetonOr.castShadow = true; jeton.add(jetonBloc, jetonDos, jetonOr); jeton.visible = false; scene.add(jeton);
+  const lieuJeton = d => pt(RM, (d - .27) * TAU / n, .01); let donneurJ = -1;
+  function donneur(d, ms = 700) { // il glisse vers le nouveau donneur en suivant le plateau
+    const avant = donneurJ; donneurJ = d; jeton.visible = d >= 0; jetonDos.material = dos.material; if (d < 0) return sale(); jeton.scale.setScalar(Math.min(.62, (Math.PI / n * RM - .3) * .24)); const a1 = (d - .27) * TAU / n; let a0 = (avant - .27) * TAU / n; if (a0 > a1) a0 -= TAU;
+    if (avant < 0 || avant === d) { jeton.position.copy(lieuJeton(d)); jeton.rotation.y = -a1; return ombres(); } return jeu(ms, t => { const a = a0 + (a1 - a0) * t; jeton.position.copy(pt(RM, a, .01 + Math.sin(t * Math.PI) * .8)); jeton.rotation.y = -a; });
   }
 
   // --- repères des coups possibles
@@ -217,5 +242,5 @@ export function creerScene(canvas) {
   const suivre = (j, b, p, ms) => { const c = place(j, b, p).multiplyScalar(.8), d = cam.position.clone().sub(ctl.target).normalize().multiplyScalar(17); return viser(c.clone().add(d), c, ms * allure); };
   function taille(m) { marges = m || marges; w = innerWidth; hh = innerHeight; rendu.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); if (n && !libre) cadrer(0); sale(); }
   ctl.addEventListener('start', () => { libre = true; ctl.autoRotate = false; }); requestAnimationFrame(boucle);
-  return { plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
+  return { tirer, garderTirees, elire, ranger, distribuer, donneur, plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
 }
