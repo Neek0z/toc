@@ -1,7 +1,7 @@
 // Arbitre des parties en ligne : lui seul mélange, distribue, valide les coups et fait jouer les places automatiques.
 // Appel : POST { action, code?, jeton?, ... }  ->  { vue } ou { erreur }
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { analyser, choisir, choisirDon, donner, jouer, nouvelle } from './moteur.js';
+import { analyser, choisir, choisirDon, choisirPouvoir, donner, fouPropre, jouer, nouvelle, pouvoir } from './moteur.js';
 import { REGLES, VERSION } from './regles.js';
 import { classement, memeNom, resultat } from './classement.js';
 
@@ -11,7 +11,7 @@ const ATTENTE = Number(Deno.env.get('TOC_ATTENTE') ?? 40), GARDES = 80; // secon
 class Refus extends Error {}
 type Siege = { nom: string; formes: Record<string, string>; cle: string | null; absent?: boolean; hote?: boolean };
 // deno-lint-ignore no-explicit-any
-type Partie = { code: string; statut: string; n: number; equipe: boolean; groupe: { code: string; nom: string } | null; sieges: Siege[]; etat: any; coups: any[]; seq: number; version: number; maj: string };
+type Partie = { code: string; statut: string; n: number; equipe: boolean; fou: any; groupe: { code: string; nom: string } | null; sieges: Siege[]; etat: any; coups: any[]; seq: number; version: number; maj: string };
 
 function cleSecrete() { // nouvelles clés d'abord, ancienne clé service_role en secours
   try { const k = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}'); const v = k.default ?? Object.values(k)[0]; if (v) return v as string; } catch { /* format inattendu */ }
@@ -33,9 +33,9 @@ const automatique = (p: Partie, j: number) => !p.sieges[j]?.cle || !!p.sieges[j]
 function vue(p: Partie, moi: number, depuis = -1) {
   const e = p.etat;
   return {
-    code: p.code, statut: p.statut, n: p.n, equipe: p.equipe, groupe: p.groupe ?? null, version: p.version, seq: p.seq, moi, hote: hoteDe(p),
+    code: p.code, statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, groupe: p.groupe ?? null, version: p.version, seq: p.seq, moi, hote: hoteDe(p),
     sieges: p.sieges.map((s) => ({ nom: s.nom, formes: s.formes, humain: !!s.cle, absent: !!s.absent })),
-    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === 'fini' ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, cartes: x.main.length })) },
+    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, fou: e.fou ?? null, evt: e.evt ?? null, pieges: e.pieges ?? [], jokers: e.jokers ?? null, perdus: e.perdus ?? null, bis: e.bis ?? -1, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === 'fini' ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, abris: x.abris ?? null, cartes: x.main.length, ...(e.evt === 'table' ? { main: x.main } : {}) })) }, // « Cartes sur table » : seul cas où les mains sont montrées
     coups: p.coups.filter((c) => c.s > depuis),
   };
 }
@@ -43,7 +43,7 @@ function vue(p: Partie, moi: number, depuis = -1) {
 // deno-lint-ignore no-explicit-any
 function tour(p: Partie, j: number, i: number | 'toutes', c: any, auto: boolean) {
   const e = p.etat, manche = e.manche, par = c ? null : analyser(e, j).par, cartes = jouer(e, j, i, c);
-  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x: any) => x.main.length)) : 0, donneur: e.donneur, num: e.donne });
+  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x: any) => x.main.length)) : 0, donneur: e.donneur, num: e.donne, ...(e.manche > manche ? { evt: e.evt ?? null, pieges: e.pieges ?? [] } : {}) });
   p.coups = p.coups.slice(-GARDES); if (e.gagnant >= 0) p.statut = 'fini';
 }
 function avancer(p: Partie) { // fait jouer les places automatiques jusqu'à ce qu'on attende une personne présente
@@ -54,14 +54,15 @@ function avancer(p: Partie) { // fait jouer les places automatiques jusqu'à ce 
       for (let j = 0; j < p.n && e.phase; j++) if (!e.dons[j] && automatique(p, j)) donner(e, j, choisirDon(e, j));
       if (e.phase) return; signalerEchange(p); continue;
     }
-    if (!automatique(p, e.tour)) return; const j = e.tour, r = choisir(e, j)!; tour(p, j, r.i as number, r.c, true);
+    if (!automatique(p, e.tour)) return; const j = e.tour, w = choisirPouvoir(e, j); if (w) { utiliser(p, j, w); continue; } const r = choisir(e, j)!; tour(p, j, r.i as number, r.c, true);
   }
 }
+const utiliser = (p: Partie, j: number, x: { t: string; k?: number }) => { pouvoir(p.etat, j, x); p.coups.push({ s: ++p.seq, j, pouvoir: x }); p.coups = p.coups.slice(-GARDES); };
 const signalerEchange = (p: Partie) => { p.coups.push({ s: ++p.seq, troc: true }); p.coups = p.coups.slice(-GARDES); };
 // deno-lint-ignore no-explicit-any
 function commencer(p: Partie) {
   const pris = new Set(p.sieges.map((s) => s.nom)), libres = PRENOMS.filter((x) => !pris.has(x));
-  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); p.etat = nouvelle(p.n, REGLES.departLance, p.equipe); p.etat.qui = p.sieges.map((s) => (s.cle ? s.nom : null)); p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
+  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, p.fou); p.etat.qui = p.sieges.map((s) => (s.cle ? s.nom : null)); p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, evt: p.etat.evt, pieges: p.etat.pieges, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
 }
 
 function taille(p: Partie, n: number) { // change le nombre de places sans perdre personne ; en équipe, toujours 4, 6 ou 8
@@ -85,7 +86,7 @@ async function lire(code: unknown) {
 // Partie finie : son résultat rejoint le classement du groupe, si au moins deux personnes jouaient
 async function enregistrer(p: Partie) {
   const qui = p.etat.qui; if (!p.groupe || !p.etat.bilan || !qui || qui.filter(Boolean).length < 2) return;
-  const { error } = await base.from('toc_resultats').insert({ groupe: p.groupe.code, equipe: !!p.etat.equipe, joueurs: resultat(p.etat, qui) }); if (error) console.error('résultat non enregistré', error);
+  const { error } = await base.from('toc_resultats').insert({ groupe: p.groupe.code, equipe: !!p.etat.equipe, fou: !!p.etat.fou, joueurs: resultat(p.etat, qui) }); if (error) console.error('résultat non enregistré', error);
 }
 async function lireGroupe(code: unknown) {
   const { data, error } = typeof code === 'string' && /^[A-Z]{6}$/.test(code) ? await base.from('toc_groupes').select('code,nom').eq('code', code).maybeSingle() : { data: null, error: null };
@@ -97,7 +98,7 @@ const derniers = new Map<string, number>(); // dernière réaction de chaque jou
 async function modifier(code: unknown, f: (p: Partie) => unknown) {
   for (let essai = 0; essai < 6; essai++) {
     const p = await lire(code), avant = p.version, statut = p.statut; if ((await f(p)) === false) return p; p.version++;
-    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: new Date().toISOString() }).eq('code', p.code).eq('version', avant).select('code');
+    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: new Date().toISOString() }).eq('code', p.code).eq('version', avant).select('code');
     if (error) throw error; if (data.length) { if (statut === 'jeu' && p.statut === 'fini') await enregistrer(p); await prevenir(p); return p; }
     await new Promise((ok) => setTimeout(ok, 30 + hasard(120)));
   }
@@ -121,7 +122,7 @@ async function traiter(d: any) {
       const groupe = d.groupe ? await lireGroupe(d.groupe).catch((x) => { if (x instanceof Refus) return null; throw x; }) : null;
       const sieges: Siege[] = Array.from({ length: n }, vide); sieges[0] = { nom, formes: formesPropres(d.formes), cle: await empreinte(jeton), hote: true };
       for (let k = 0; k < 8; k++) {
-        const code = tirer(5), { data, error } = await table().insert({ code, n, sieges, groupe }).select().single();
+        const code = tirer(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: fouPropre(d.fou) }).select().single();
         if (!error) return { jeton, vue: vue(data as Partie, 0) }; if (error.code !== '23505') throw error;
       }
       throw new Refus('Réessaie');
@@ -140,6 +141,7 @@ async function traiter(d: any) {
     case 'profil': return agir((p, j) => { dansSalon(p); p.sieges[j].nom = nomLibre(p, nomPropre(d.nom), j); p.sieges[j].formes = formesPropres(d.formes); });
     case 'nombre': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); taille(p, Number(d.n) | 0); });
     case 'format': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.equipe = !!d.equipe; taille(p, p.n); });
+    case 'fou': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.fou = fouPropre(d.fou); });
     case 'grouper': { const g = d.groupe ? await lireGroupe(d.groupe) : null; return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.groupe = g; }); }
     case 'reagir': { // un numéro de réaction, jamais de texte libre ; rien n'est gardé
       const r = Number(d.r); if (!Number.isInteger(r) || r < 0 || r > 31) throw new Refus('Réaction inconnue'); const p = await lire(d.code), j = place(p), t = Date.now();
@@ -151,8 +153,8 @@ async function traiter(d: any) {
       throw new Refus('Réessaie');
     }
     case 'groupe-voir': {
-      const groupe = await lireGroupe(d.groupe), { data, error } = await base.from('toc_resultats').select('joueurs').eq('groupe', groupe.code).order('id', { ascending: false }).limit(1000); if (error) throw error;
-      return { groupe, classement: classement(data as { joueurs: any[] }[]) };
+      const groupe = await lireGroupe(d.groupe), { data, error } = await base.from('toc_resultats').select('joueurs,fou').eq('groupe', groupe.code).order('id', { ascending: false }).limit(1000); if (error) throw error;
+      const R = data as { joueurs: any[]; fou: boolean }[]; return { groupe, classement: classement(R.filter((x) => !x.fou)), fou: classement(R.filter((x) => x.fou)) };
     }
     case 'place': return agir((p, j) => { // prend une autre place ; si elle est occupée, les deux joueurs permutent
       dansSalon(p); const k = Number(d.k); if (!Number.isInteger(k) || !p.sieges[k] || k === j) return false; [p.sieges[j], p.sieges[k]] = [p.sieges[k], p.sieges[j]]; });
@@ -164,6 +166,10 @@ async function traiter(d: any) {
       if (a.aucun) { const i = a.jette === 'toutes' ? 'toutes' : Number(d.i); if (i !== 'toutes' && !p.etat.j[j].main[i]) throw new Refus('Carte inconnue'); tour(p, j, i, null, false); }
       else { const c = a.possibles[Number(d.i)]?.[Number(d.k)]; if (!c) throw new Refus("Ce coup n'est pas possible"); tour(p, j, Number(d.i), c, false); }
       avancer(p);
+    });
+    case 'pouvoir': return agir((p, j) => {
+      enMain(p, j); if (p.etat.phase || p.etat.tour !== j) throw new Refus("Ce n'est pas ton tour"); if (d.seq !== p.seq) throw new Refus('Le plateau a changé');
+      const x = { t: String(d.t), ...(d.t === 'voler' ? { k: Number(d.k) } : {}) }; try { utiliser(p, j, x); } catch { throw new Refus("Ce joker n'est pas possible"); }
     });
     case 'donner': return agir((p, j) => {
       enMain(p, j); const e = p.etat; if (e.phase !== 'echange' || e.manche !== d.manche || e.dons[j]) throw new Refus("Il n'y a rien à donner maintenant");

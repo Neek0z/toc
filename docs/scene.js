@@ -7,6 +7,7 @@ import { TAU, toile } from './outils.js';
 import { BIOMES, REXT, RINT, EP } from './biomes.js';
 import { creerEffets } from './effets.js';
 import { figurine, formeValide } from './pions.js';
+import { TRAITS, TEINTES } from './fou.js';
 
 const C = REGLES.casesParJoueur, B = REGLES.billes, RP = 8.15, RR = 9.3, TAILLE = 1.12; // rayons de la piste et de la réserve
 export const SUITS = ['M12 2C9 7 3 10 3 15a4.5 4.5 0 0 0 8 2.6L9.500 22h5L13 17.600A4.500 4.500 0 0 0 21 15c0-5-6-8-9-13z', 'M12 21C6 15 2 12 2 7.500A5 5 0 0 1 12 6a5 5 0 0 1 10 1.500C22 12 18 15 12 21z', 'M12 2l8 10-8 10L4 12z', 'M12 2a4.600 4.600 0 0 0-4 7 4.700 4.700 0 1 0 3 7.700L9.500 22h5L13 16.700A4.700 4.700 0 1 0 16 9a4.600 4.600 0 0 0-4-7z'];
@@ -59,11 +60,11 @@ export function creerScene(canvas) {
     vertexShader: 'varying vec3 n,v;varying float h;void main(){vec4 m=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-m.xyz);h=position.y;gl_Position=projectionMatrix*m;}',
     fragmentShader: 'uniform vec3 c;uniform float t;varying vec3 n,v;varying float h;void main(){float f=pow(1.-abs(dot(n,v)),1.7);float o=.5+.5*sin(h*9.-t*3.);gl_FragColor=vec4(mix(c,vec3(1.),f*.25),(.16+f*1.05)*(.78+.22*o));\n#include <colorspace_fragment>\n}' }));
   const HP = 1.05, piedGeo = new THREE.CylinderGeometry(1.1, 1.3, HP, 28).translate(0, HP / 2, 0), orGeo = new THREE.TorusGeometry(1.52, .24, 10, 40).rotateX(Math.PI / 2).translate(0, .16, 0), noirGeo = new THREE.CylinderGeometry(1.5, 1.5, .16, 36).translate(0, .08, 0), noirMat = new THREE.MeshBasicMaterial({ color: '#0d0a08' }), couronne = (() => { const g = [new THREE.TorusGeometry(.62, .14, 8, 28).rotateX(Math.PI / 2)]; for (let i = 0; i < 6; i++) g.push(new THREE.ConeGeometry(.2, .62, 8).translate(.62 * Math.cos(i * TAU / 6), .34, .62 * Math.sin(i * TAU / 6)), new THREE.SphereGeometry(.13, 8, 6).translate(.62 * Math.cos(i * TAU / 6), .7, .62 * Math.sin(i * TAU / 6))); return g; })(), orMat = new THREE.MeshStandardMaterial({ color: '#ffc93c', metalness: .75, roughness: .25, envMapIntensity: 1.6, emissive: '#ff9d00', emissiveIntensity: .35 });
-  let tourJ = -1, secteur = null, lueur = null, comptes = [], cachee = -1; const eventails = [];
+  let tourJ = -1, secteur = null, comptes = [], cachee = -1, visibles = null; const eventails = [];
   const angleMain = j => (j + .27) * TAU / n, RM = 6.05; // les mains adverses sont posées sur le bois, à côté du couloir
-  function mains(L = comptes, moi = cachee) {
-    comptes = [...L]; cachee = moi; const c = Math.min(1.3, (Math.PI / n * RM - .4) * .37);
-    eventails.forEach((g, j) => { const k = j === moi ? 0 : comptes[j] || 0; g.children.forEach((m, i) => { const d = i - (k - 1) / 2; m.visible = i < k; m.material = dos.material; m.position.set(d * c * .42, .03 + i * .012, d * d * c * .035); m.rotation.y = -d * .12; m.scale.setScalar(c / W); }); }); ombres();
+  function mains(L = comptes, moi = cachee, cartes = visibles) { // cartes : mains à montrer de face (« Cartes sur table »)
+    comptes = [...L]; cachee = moi; visibles = cartes; const c = Math.min(1.3, (Math.PI / n * RM - .4) * .37);
+    eventails.forEach((g, j) => { const k = j === moi ? 0 : comptes[j] || 0, face = visibles?.[j]; g.rotation.y = face ? regard : -angleMain(j); g.children.forEach((m, i) => { const d = i - (k - 1) / 2; m.visible = i < k; m.material = face?.[i] ? matTirage(face[i]) : dos.material; m.position.set(d * c * (face ? .88 : .42), (face ? .12 : .03) + i * .012, d * d * c * (face ? 0 : .035)); m.rotation.y = face ? 0 : -d * .12; m.scale.setScalar(c / W * (face ? .94 : 1)); }); }); ombres();
   }
   function tour(j) { tourJ = j; if (secteur) { secteur.visible = j >= 0; if (j >= 0) { secteur.rotation.y = -j * TAU / n; for (const m of secteur.children) m.material.color.set(JOUEURS[j].c); } } sale(); }
 
@@ -106,10 +107,11 @@ export function creerScene(canvas) {
     }
     secteur = new THREE.Group(); const arc = (a, b, y, o) => { const m = new THREE.Mesh(new THREE.RingGeometry(a, b, 48, 1, -Math.PI / 2 - a1, a1 - a0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, opacity: o })); m.position.y = y; m.userData = { jetable: true, o }; m.material.userData.jetable = true; m.renderOrder = 1; secteur.add(m); };
     arc(RINT + .14, REXT - .16, .006, .24); arc(REXT - .3, REXT + .02, .05, 1); arc(RINT + .1, RINT + .28, .05, 1); groupe.add(secteur); tour(tourJ); mains();
-    repere.scale.setScalar(trou); if (dernier?.n === n) placer(dernier); ombres();
+    repere.scale.setScalar(trou); if (dernier?.n === n) placer(dernier); piegesG = null; pieges(piegesL.every(x => x.g < L) ? piegesL : []); ombres();
   }
-  let dernier = null;
-  const placer = e => { dernier = e; e.j.forEach((x, j) => { x.billes.forEach((p, b) => { const pieu = p === 0 || p === e.L; billes[j][b].position.copy(place(j, b, p)); if (pieu) billes[j][b].position.y = HP * trou * TAILLE; billes[j][b].scale.setScalar(trou * TAILLE * (pieu ? 1.36 : 1)); }); pieux[j].visible = x.billes.some(p => p === 0 || p === e.L); }); ombres(); };
+  let dernier = null; const trone = p => dernier.evt !== 'fragile' && (p === 0 || p === dernier.L); // pion à couronner
+  const abriter = (j, b, v) => { const m = billes[j][b]; if (v && !m.userData.abri) { const x = m.userData.abri = new THREE.Mesh(bulleGeo, bulles[j]); x.scale.set(1.9, 2.7, 1.9); x.position.y = 1.8; x.renderOrder = 4; m.add(x); } if (m.userData.abri) m.userData.abri.visible = v; };
+  const placer = e => { dernier = e; e.j.forEach((x, j) => { x.billes.forEach((p, b) => { const pieu = trone(p); abriter(j, b, !!x.abris?.[b] && e.evt !== 'fragile'); billes[j][b].position.copy(place(j, b, p)); if (pieu) billes[j][b].position.y = HP * trou * TAILLE; billes[j][b].scale.setScalar(trou * TAILLE * (pieu ? 1.36 : 1)); }); pieux[j].visible = x.billes.some(trone); }); ombres(); };
 
   // --- cartes au centre
   const cache = {}, W = 2.5, H = 3.5, plan = new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2), yT = -EP + .03;
@@ -143,6 +145,11 @@ export function creerScene(canvas) {
     const V = [], de = lieuJeton(d).setY(.7), c = Math.min(1.3, (Math.PI / n * RM - .4) * .37) / W; for (let i = 0; i < k; i++) for (let q = 1; q <= n; q++) { const j = (d + q) % n, m = new THREE.Mesh(plan, dos.material), f = j === moi ? pt(12.5, j * TAU / n, 2.2) : pt(RM, angleMain(j), .1 + i * .02); m.visible = false; m.scale.setScalar(c * (j === moi ? 1.5 : 1)); m.rotation.y = -angleMain(j); groupe.add(m); V.push({ m, f, t0: V.length }); }
     const N = V.length, vol = 7; return jeu(ms, t => { const u = t * (N + vol); for (const x of V) { const p = Math.min(1, Math.max(0, (u - x.t0) / vol)); x.m.visible = p > 0 && t < 1; x.m.position.lerpVectors(de, x.f, p); x.m.position.y += Math.sin(p * Math.PI) * 1.1; } if (t >= 1) for (const x of V) groupe.remove(x.m); }, t => t);
   }
+  // Des cartes passent d'un joueur à l'autre : échange entre partenaires, cadeau, vol. P = [[de, vers], …]
+  function passer(P, moi, ms = 700) {
+    const c = Math.min(1.3, (Math.PI / n * RM - .4) * .37) / W, ou = j => j === moi ? pt(12.5, j * TAU / n, 2.2) : pt(RM, angleMain(j), .2), V = P.map(([a, b]) => { const m = new THREE.Mesh(plan, dos.material); m.scale.setScalar(c * 1.25); m.castShadow = true; m.rotation.y = -angleMain(a); groupe.add(m); return { m, d: ou(a), f: ou(b) }; });
+    return jeu(ms, t => { for (const x of V) { x.m.position.lerpVectors(x.d, x.f, t); x.m.position.y += Math.sin(t * Math.PI) * 2.4; if (t >= 1) groupe.remove(x.m); } });
+  }
   // Jeton du donneur : un petit paquet posé sur le bois, de l'autre côté de son couloir
   const jeton = new THREE.Group(), jetonBloc = new THREE.Mesh(bloc.geometry, bloc.material), jetonDos = new THREE.Mesh(plan, bloc.material), jetonOr = new THREE.Mesh(new THREE.TorusGeometry(1.95, .13, 8, 44).rotateX(Math.PI / 2).translate(0, .08, 0), orMat); jetonBloc.scale.y = .5; jetonDos.position.y = .507; jetonBloc.castShadow = jetonOr.castShadow = true; jeton.add(jetonBloc, jetonDos, jetonOr); jeton.visible = false; scene.add(jeton);
   const lieuJeton = d => pt(RM, (d - .27) * TAU / n, .01); let donneurJ = -1;
@@ -150,6 +157,26 @@ export function creerScene(canvas) {
     const avant = donneurJ; donneurJ = d; jeton.visible = d >= 0; jetonDos.material = dos.material; if (d < 0) return sale(); jeton.scale.setScalar(Math.min(.62, (Math.PI / n * RM - .3) * .24)); const a1 = (d - .27) * TAU / n; let a0 = (avant - .27) * TAU / n; if (a0 > a1) a0 -= TAU;
     if (avant < 0 || avant === d) { jeton.position.copy(lieuJeton(d)); jeton.rotation.y = -a1; return ombres(); } return jeu(ms, t => { const a = a0 + (a1 - a0) * t; jeton.position.copy(pt(RM, a, .01 + Math.sin(t * Math.PI) * .8)); jeton.rotation.y = -a; });
   }
+
+  // --- Toc fou : trous piégés. Un anneau de couleur autour du trou, et son dessin posé vers l'intérieur du plateau
+  let piegesG = null, piegesL = []; const matP = {}, spriteP = {}, torePiege = new THREE.TorusGeometry(1.52, .3, 10, 36).rotateX(Math.PI / 2), dentG = new THREE.ConeGeometry(.24, .7, 4).translate(0, .3, 0), domeG = new THREE.SphereGeometry(1.45, 24, 12, 0, TAU, 0, Math.PI / 2), disqueG = new THREE.CircleGeometry(1.42, 32).rotateX(-Math.PI / 2);
+  const matPiege = t => matP[t] ??= new THREE.MeshStandardMaterial({ color: TEINTES[t], emissive: TEINTES[t], emissiveIntensity: .75, roughness: .35, metalness: .1 }), tourbillon = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 } }, vertexShader: 'varying vec2 p;void main(){p=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float t;varying vec2 p;void main(){float r=length(p)/1.42,a=atan(p.y,p.x);float s=.5+.5*sin(a*3.+r*9.-t*5.);gl_FragColor=vec4(mix(vec3(.16,.02,.34),vec3(.85,.55,1.),s*(1.-r*.4)),1.-smoothstep(.9,1.,r));}' });
+  const signe = t => spriteP[t] ??= (() => { const c = toile(128), g = c.getContext('2d'); g.beginPath(); g.arc(64, 64, 58, 0, TAU); g.fillStyle = '#10131c'; g.fill(); g.lineWidth = 9; g.strokeStyle = TEINTES[t]; g.stroke(); g.translate(64, 64); g.scale(3.2, 3.2); g.translate(-12, -12); g.strokeStyle = '#ffffff'; g.lineWidth = 2.7; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(TRAITS[t])); const x = new THREE.CanvasTexture(c); x.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: x, toneMapped: false, fog: false }); })();
+  function pieges(P = [], ms = 0) {
+    if (piegesG) groupe?.remove(piegesG); piegesL = P; piegesG = new THREE.Group(); if (!groupe) return; groupe.add(piegesG); const taille = Math.min(.92, Math.max(.5, TAU * RP / L * 1.35));
+    for (const { g, t } of P) {
+      const o = new THREE.Group(), a = angle(g), M = matPiege(t), aj = (geo, m, y = 0, k = 1) => { const x = new THREE.Mesh(geo, m); x.position.y = y; x.scale.setScalar(k); o.add(x); return x; };
+      if (t === 'tremplin') { aj(torePiege, M, .12); aj(torePiege, M, .5, .92); aj(torePiege, M, .86, .84); } else if (t === 'portail') { aj(torePiege, M, .15); aj(disqueG, tourbillon, .06); } else if (t === 'bouclier') { aj(torePiege, M, .15); aj(torePiege, M, .3, .72).material = M; }
+      else { aj(torePiege, M, .06); for (let i = 0; i < 8; i++) { const d = aj(dentG, M, .1); d.position.x = 1.5 * Math.cos(i * TAU / 8); d.position.z = 1.5 * Math.sin(i * TAU / 8); d.rotation.order = 'YXZ'; d.rotation.y = -i * TAU / 8 + Math.PI / 2; d.rotation.x = -.5; } }
+      o.scale.setScalar(trou); o.position.copy(pt(RP, a, .01)); const s = new THREE.Sprite(signe(t)); s.scale.setScalar(taille); s.position.copy(pt(RP - trou * 1.7 - taille * .56, a, .42)); piegesG.add(o, s);
+    }
+    const E = piegesG.children.map(x => x.scale.x); if (ms > 0) anime(ms, u => piegesG.children.forEach((x, i) => { const v = Math.min(1, Math.max(0, u * 2 - (i >> 1) / Math.max(1, P.length))); x.scale.setScalar(Math.max(.001, E[i] * (v < 1 ? 1.25 * v * (2 - v) : 1))); }), u => u); ombres();
+  }
+  const idee = { tremplin: ['#e8ffb0', '#a8f03a'], portail: ['#ffffff', '#c07bff'], bouclier: ['#e0fbff', '#4adcff'], trappe: ['#ff8a6a', '#7a1010'] };
+  const vivreP = (s, t) => { tourbillon.uniforms.t.value = t; for (const { g, t: k } of piegesL) if (Math.random() < s * 1.6) fx.E({ n: 1, a: 1, p: pt(RP, angle(g), .15), r: trou * 1.4, bord: 1, c: idee[k], vie: [.7, 1.4], t: [.2, .03], v: [0, k === 'trappe' ? .2 : [.6, 1.5], 0], w: k === 'portail' ? 5 : 0 }); };
+  // Le pion est aspiré par un portail et ressort ailleurs ; ou tombe dans une trappe
+  async function teleporter(j, b, p, ms = 420) { const m = billes[j][b], k = trou * TAILLE, y0 = m.rotation.y, d = m.position.clone(); abriter(j, b, false); await jeu(ms, t => { m.scale.setScalar(k * (1 - t * .97)); m.rotation.y = y0 + t * 9; m.position.y = d.y - t * .2; }, t => t * t); m.position.copy(place(j, b, p)); await jeu(ms, t => { m.scale.setScalar(k * (.03 + t * .97)); m.rotation.y = y0 + (1 - t) * 9; m.position.y = Math.sin(t * Math.PI) * 1.1; }, t => 1 - (1 - t) ** 2); m.rotation.y = y0; }
+  async function tomber(j, b, ms = 460) { const m = billes[j][b], k = trou * TAILLE, d = m.position.clone(), f = place(j, b, -1); await jeu(ms, t => { m.position.y = d.y - t * t * 2.2; m.rotation.z = Math.sin(t * 26) * .22 * (1 - t); m.scale.setScalar(k * (1 - t * .55)); }, t => t); m.rotation.z = 0; m.scale.setScalar(k); await jeu(ms, t => { m.position.copy(f); m.position.y = (1 - t) ** 2 * 6; }, t => t); }
 
   // --- repères des coups possibles
   const repere = new THREE.Group(), anneau = new THREE.RingGeometry(1.55, 2, 40).rotateX(-Math.PI / 2); scene.add(repere); let pulse = false;
@@ -174,13 +201,13 @@ export function creerScene(canvas) {
   // --- mouvements et effets
   const effet = (nom, j, b, p) => { if (bio.effets[nom]) bio.effets[nom](fx, place(j, b, p).setY(.12), JOUEURS[j].c); };
   async function sauts(j, b, chemin, ms, tic) {
-    const m = billes[j][b], r0 = m.rotation.y; m.scale.setScalar(trou * TAILLE); pieux[j].visible = dernier.j[j].billes.some(p => p === 0 || p === L);
+    const m = billes[j][b], r0 = m.rotation.y; m.scale.setScalar(trou * TAILLE); abriter(j, b, false); pieux[j].visible = dernier.j[j].billes.some(trone);
     for (const p of chemin) { const d = m.position.clone(), f = place(j, b, p), h = trou * (1.6 + d.distanceTo(f) * .5), cap = cinema ? cinema.face : Math.atan2(f.x - d.x, f.z - d.z); await jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * h; m.rotation.y = cap; m.rotation.x = Math.sin(t * Math.PI) * .22; }, t => t); tic?.(p === chemin.at(-1), p); }
     m.rotation.set(0, r0, 0);
   }
   function vol(j, b, p, ms, haut = 2.2, o = {}) {
     if (o === 'prise') { o = BIOMES[idBio].prise; haut = o.haut; }
-    const m = billes[j][b], d = m.position.clone(), f = place(j, b, p), c = JOUEURS[j].c; m.scale.setScalar(trou * TAILLE); if (dernier) pieux[j].visible = dernier.j[j].billes.some((p, k) => k !== b && (p === 0 || p === L));
+    const m = billes[j][b], d = m.position.clone(), f = place(j, b, p), c = JOUEURS[j].c; m.scale.setScalar(trou * TAILLE); abriter(j, b, false); if (dernier) pieux[j].visible = dernier.j[j].billes.some((p, k) => k !== b && trone(p));
     return jeu(ms, t => { m.position.lerpVectors(d, f, t); const s = Math.sin(t * Math.PI); if (o.vrille) { const a = t * TAU * o.vrille; m.position.x += Math.cos(a) * s * 1.1; m.position.z += Math.sin(a) * s * 1.1; } m.position.y += s * haut; m.rotation.x = o.roule ? Math.sin(t * Math.PI) * 2.5 : 0; m.rotation.z = o.roule ? s * 1.6 : 0; if (t >= 1) m.rotation.x = m.rotation.z = 0; if (t > .04 && t < .97) bio.effets.traine(fx, m.position, c); }, t => t);
   }
 
@@ -193,8 +220,8 @@ export function creerScene(canvas) {
     if (pulse) { const k = .55 + .45 * Math.sin(ms / 190); repere.children.forEach((x, i) => { if (!(i & 1)) x.material.opacity = k; }); }
     if (ctl.enabled && ctl.update(dr / 1000)) sale(); const vif = actifs.size || pulse || besoin > 0; reste += dr; if (!vif && reste < 31) return;
     const s = Math.min(.06, reste / 1000) * lenteur; reste = 0; temps += s; if (!calme) bio?.maj(temps, s, fx);
-    const hp = rendu.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)), nbp = fx.maj(s, hp); if (!vif && !nbp && (calme || (idBio === 'atelier' && tourJ < 0 && !pieux.some(m => m.visible)))) return;
-    if (!calme) { for (const b of bulles) b.uniforms.t.value = temps; if (secteur?.visible) for (const m of secteur.children) m.material.opacity = m.userData.o * (.62 + .38 * Math.sin(temps * 3.4)); }
+    const hp = rendu.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)), nbp = fx.maj(s, hp); if (!vif && !nbp && (calme || (idBio === 'atelier' && tourJ < 0 && !piegesL.length && !pieux.some(m => m.visible)))) return;
+    if (!calme) { if (piegesL.length) vivreP(s, temps); for (const b of bulles) b.uniforms.t.value = temps; if (secteur?.visible) for (const m of secteur.children) m.material.opacity = m.userData.o * (.62 + .38 * Math.sin(temps * 3.4)); }
     if (besoin > 0) besoin--; const dc = cam.position.distanceTo(ctl.target); if (bio) { scene.fog.near = dc + bio.brume[0]; scene.fog.far = dc + bio.brume[1]; bio.brumer?.(scene.fog.near, scene.fog.far); }
     const f = calme ? 0 : fx.etat.force; base.copy(cam.position); if (f) { cam.position.x += (Math.random() - .5) * f; cam.position.y += (Math.random() - .5) * f; cam.position.z += (Math.random() - .5) * f; }
     rendu.render(scene, cam); cam.position.copy(base);
@@ -237,10 +264,10 @@ export function creerScene(canvas) {
   function tourner(j, ms = 800) {
     if (!n) return Promise.resolve();
     const v = -j * TAU / n, d = Math.atan2(Math.sin(v - regard), Math.cos(v - regard)); if (Math.abs(d) < .001) return Promise.resolve(); regard += d; const L0 = billes.flat().map(m => [m, m.rotation.y]), c0 = centre.rotation.y;
-    anime(ms, t => { for (const [m, r] of L0) m.rotation.y = r + d * t; centre.rotation.y = c0 + d * t; }, doux, true); return cadrer(ms);
+    anime(ms, t => { for (const [m, r] of L0) m.rotation.y = r + d * t; centre.rotation.y = c0 + d * t; }, doux, true); if (visibles) mains(); return cadrer(ms);
   }
   const suivre = (j, b, p, ms) => { const c = place(j, b, p).multiplyScalar(.8), d = cam.position.clone().sub(ctl.target).normalize().multiplyScalar(17); return viser(c.clone().add(d), c, ms * allure); };
   function taille(m) { marges = m || marges; w = innerWidth; hh = innerHeight; rendu.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); if (n && !libre) cadrer(0); sale(); }
   ctl.addEventListener('start', () => { libre = true; ctl.autoRotate = false; }); requestAnimationFrame(boucle);
-  return { tirer, garderTirees, elire, ranger, distribuer, donneur, plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
+  return { passer, pieges, teleporter, tomber, abriter, onde: (j, b, p, c) => fx.onde(place(j, b, p).setY(.12), c, 2.6, 600), tirer, garderTirees, elire, ranger, distribuer, donneur, plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
 }

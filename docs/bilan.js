@@ -9,5 +9,6 @@ export function moments(e, nom, cest) {
   R.push({ j: m, titre: 'Le marathonien', texte: dit(m, 'a', 'as') + ` parcouru ${b.cases[m]} cases` });
   if (b.jetees[p] > 3) R.push({ j: p, titre: 'Le malchanceux', texte: dit(p, 'a', 'as') + ` jeté ${b.jetees[p]} cartes` });
   if (R.length < 4 && b.echanges[q] > 1) R.push({ j: q, titre: 'Le roi du valet', texte: dit(q, 'a', 'as') + ` fait ${b.echanges[q]} échanges` });
+  const x = b.pieges ? haut(b.pieges) : 0; if (b.pieges?.[x] > 1) R.splice(1, 0, { j: x, titre: 'Le casse-cou', texte: dit(x, 'a', 'as') + ` déclenché ${b.pieges[x]} pièges` });
   return R.slice(0, 4);
 }

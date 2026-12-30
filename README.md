@@ -24,6 +24,10 @@ npx supabase functions deploy toc --no-verify-jwt
 
 Puis les étapes 3 et 4.
 
+## Toc fou
+
+Mode facultatif : événements, trous piégés et vengeance. Textes et réglages dans `FOU` (`docs/regles.js`), règles dans `docs/moteur.js`, dessins et noms par biome dans `docs/fou.js`.
+
 ## Vérifier
 
 La page `verifier.html` du site joue une partie complète en équipe sur le vrai serveur et dit ce qui ne va pas. Avec `?groupe`, elle vérifie aussi les scores entre amis (elle crée un groupe « Vérification »).

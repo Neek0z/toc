@@ -3,7 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 // supabase/functions/toc/regles.js
-var VERSION = 4;
+var VERSION = 5;
 var REGLES = {
   casesParJoueur: 16,
   // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
@@ -49,6 +49,28 @@ var REGLES = {
     R: { sort: true, avance: 13, aide: "Sort / 13" }
   }
 };
+var FOU = {
+  evenements: {
+    arriere: { nom: "Marche arrière", texte: "Toutes les cartes reculent, sauf le 4 qui avance." },
+    table: { nom: "Cartes sur table", texte: "Tout le monde voit les cartes de tout le monde." },
+    fragile: { nom: "Pieux fragiles", texte: "Plus personne n'est à l'abri : les pieux et les boucliers se mangent." },
+    saute: { nom: "Saute-mouton", texte: "On peut passer par-dessus les pions, sauf les pieux." },
+    double: { nom: "Double dose", texte: "Chaque carte compte double. Le 7 partage 14 cases, deux par deux." },
+    cadeau: { nom: "Cadeau empoisonné", texte: "Chacun donne une carte au joueur suivant." }
+  },
+  pieges: {
+    tremplin: { nom: "Tremplin", texte: "Tu rebondis de 4 cases, au plus loin devant ton couloir." },
+    portail: { nom: "Portail", texte: "Tu ressors par l'autre trou du même genre." },
+    bouclier: { nom: "Bouclier", texte: "Ton pion est protégé comme un pieu, jusqu'à son prochain coup." },
+    trappe: { nom: "Trappe", texte: "Ton pion retourne dans ta réserve." }
+  },
+  frequences: { toujours: 1, parfois: 0.5 },
+  quantites: { peu: 0.75, normal: 1.25, beaucoup: 2 },
+  // pièges par joueur
+  rebond: 4,
+  jokersMax: 2
+};
+var FOU_DEPART = { evenements: Object.keys(FOU.evenements), pieges: Object.keys(FOU.pieges), frequence: "toujours", quantite: "normal", vengeance: false };
 
 // supabase/functions/toc/moteur.js
 var RANGS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "V", "D", "R"];
@@ -61,8 +83,8 @@ function melanger(t) {
   return t;
 }
 var equipePossible = (n) => n >= 4 && n % 2 === 0;
-function nouvelle(n, lancee = false, equipe = false) {
-  const L = n * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, j: Array.from({ length: n }, () => ({ billes: Array(REGLES.billes).fill(-1), main: [] })) };
+function nouvelle(n, lancee = false, equipe = false, fou = null) {
+  const L = n * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, fou: fouPropre(fou), evt: null, pieges: [], jokers: Array(n).fill(0), perdus: Array(n).fill(null), bis: -1, j: Array.from({ length: n }, () => ({ billes: Array(REGLES.billes).fill(-1), abris: Array(REGLES.billes).fill(false), main: [] })) };
   if (lancee) for (let j = 0; j < n; j++) {
     e.j[j].billes[0] = 0;
     let p;
@@ -104,15 +126,105 @@ function distribuer(e) {
   e.donneur ??= e.n - 1;
   e.tour = (e.donneur + 1) % e.n;
   e.recu = null;
-  if (e.equipe) {
+  e.bis = -1;
+  if (e.fou) {
+    e.evt = evenement(e);
+    if (neuf) e.pieges = poserPieges(e);
+  }
+  if (e.equipe || e.evt === "cadeau") {
     e.phase = "echange";
     e.dons = Array(e.n).fill(null);
   }
 }
+function fouPropre(x) {
+  if (!x || typeof x !== "object") return null;
+  const parmi = (L, T) => Object.keys(T).filter((k) => Array.isArray(L) && L.includes(k));
+  const f = { evenements: parmi(x.evenements, FOU.evenements), pieges: parmi(x.pieges, FOU.pieges), frequence: x.frequence in FOU.frequences ? x.frequence : "toujours", quantite: x.quantite in FOU.quantites ? x.quantite : "normal", vengeance: !!x.vengeance };
+  return f.evenements.length || f.pieges.length || f.vengeance ? f : null;
+}
+var auHasard = (L) => L[Math.random() * L.length | 0];
+function evenement(e) {
+  const L = e.fou.evenements.filter((x) => x !== e.evt);
+  return L.length && Math.random() < FOU.frequences[e.fou.frequence] ? auHasard(L) : null;
+}
+function poserPieges(e) {
+  const types = e.fou.pieges;
+  if (!types.length) return [];
+  const P = [], libres = melanger(Array.from({ length: e.L }, (_, g) => g).filter((g) => g % C && !occupant(e, g)));
+  const prendre = () => {
+    const i = libres.findIndex((g) => P.every((x) => {
+      const d = Math.abs(x.g - g);
+      return Math.min(d, e.L - d) > 1;
+    }));
+    return i < 0 ? -1 : libres.splice(i, 1)[0];
+  }, k = Math.max(2, Math.round(e.n * FOU.quantites[e.fou.quantite])), ordre = melanger([...types]);
+  for (let i = 0; i < k; i++) {
+    const t = ordre[i % ordre.length], g = prendre();
+    if (g < 0) break;
+    if (t !== "portail") {
+      P.push({ g, t });
+      continue;
+    }
+    P.push({ g, t });
+    const h = prendre();
+    if (h < 0) {
+      P.pop();
+      break;
+    }
+    P.at(-1).vers = h;
+    P.push({ g: h, t, vers: g });
+  }
+  return P;
+}
+var facteur = (e) => (e.evt === "double" ? 2 : 1) * (e.evt === "arriere" ? -1 : 1);
+function declencher(e, q, b, p) {
+  if (!e.pieges?.length || p < 1 || p >= e.L) return null;
+  const x = e.pieges.find((y) => y.g === globale(e, q, p));
+  if (!x) return null;
+  if (x.t === "bouclier") return { t: x.t, p, prise: null };
+  if (x.t === "trappe") return { t: x.t, p: -1, prise: null };
+  const v = x.t === "tremplin" ? Math.min(p + FOU.rebond, e.L) : relative(e, q, x.vers), o = occupant(e, globale(e, q, v)), autre = o && !(o.j === q && o.b === b);
+  if (autre && (o.j === q || estPieu(e, o.j, o.b))) return null;
+  return { t: x.t, p: v, prise: autre ? o : null };
+}
+var arrivee = (a) => a.effet ? a.effet.p : a.chemin.at(-1);
+function pouvoirs(e, j) {
+  if (!e.fou?.vengeance || e.phase || e.tour !== j || e.gagnant >= 0 || !(e.jokers[j] > 0) || !e.j[j].main.length) return [];
+  const L = [], x = e.perdus[j];
+  if (e.bis !== j && e.j[j].main.length > 1) L.push({ t: "rejouer" });
+  e.j.forEach((y, k) => {
+    if (k !== j && k !== partenaire(e, j) && y.main.length) L.push({ t: "voler", k });
+  });
+  if (x && e.j[j].billes[x.b] === -1 && !occupant(e, globale(e, j, x.p))) L.push({ t: "retour" });
+  return L;
+}
+function pouvoir(e, j, x) {
+  if (!pouvoirs(e, j).some((y) => y.t === x.t && y.k === x.k)) throw new Error("Pouvoir impossible");
+  e.jokers[j]--;
+  if (x.t === "rejouer") e.bis = j;
+  else if (x.t === "voler") {
+    const m = e.j[x.k].main;
+    e.j[j].main.push(m.splice(Math.random() * m.length | 0, 1)[0]);
+  } else {
+    const { b, p } = e.perdus[j];
+    e.j[j].billes[b] = p;
+    e.perdus[j] = null;
+  }
+}
+function choisirPouvoir(e, j) {
+  const L = pouvoirs(e, j);
+  if (!L.length) return null;
+  const r = L.find((x) => x.t === "retour");
+  if (r && (e.perdus[j].p > e.L * 0.25 || e.j[j].billes.every((p) => p < 0 || p > e.L))) return r;
+  if (Math.random() > 0.4) return null;
+  const v = L.filter((x) => x.t === "voler").sort((a, b) => e.j[b.k].billes.filter((p) => p > e.L).length - e.j[a.k].billes.filter((p) => p > e.L).length)[0];
+  return e.j[j].main.length > 2 && L.find((x) => x.t === "rejouer") || v || null;
+}
 var partenaire = (e, j) => e.equipe ? (j + e.n / 2) % e.n : -1;
 var rentre = (e, j) => e.j[j].billes.every((p) => p > e.L);
 var proprio = (e, j) => e.equipe && REGLES.aiderPartenaire && rentre(e, j) ? partenaire(e, j) : j;
-var nbDons = (e) => REGLES.dons[e.j[0].main.length] || 0;
+var nbDons = (e) => e.evt === "cadeau" ? 1 : REGLES.dons[e.j[0].main.length] || 0;
+var offrant = (e, j) => e.evt === "cadeau" ? (j + e.n - 1) % e.n : partenaire(e, j);
 function donner(e, j, cartes) {
   const m = e.j[j].main;
   if (e.phase !== "echange" || e.dons[j] || !Array.isArray(cartes) || cartes.length !== nbDons(e) || new Set(cartes).size !== cartes.length || !cartes.every((i) => Number.isInteger(i) && m[i])) throw new Error("Don impossible");
@@ -122,7 +234,7 @@ function donner(e, j, cartes) {
   e.j.forEach((x, k) => {
     x.main = x.main.filter((_, i) => !e.dons[k].includes(i));
   });
-  e.recu = paquets.map((_, k) => paquets[partenaire(e, k)]);
+  e.recu = paquets.map((_, k) => paquets[offrant(e, k)]);
   e.j.forEach((x, k) => x.main.push(...e.recu[k]));
   e.phase = null;
   e.dons = null;
@@ -132,7 +244,7 @@ var globale = (e, j, p) => (j * C + p) % e.L;
 var relative = (e, j, g) => (g - j * C + e.L) % e.L || e.L;
 var estPieu = (e, j, b) => {
   const p = e.j[j].billes[b];
-  return p === 0 || p === e.L;
+  return e.evt !== "fragile" && (p === 0 || p === e.L || !!e.j[j].abris?.[b]);
 };
 function occupant(e, g) {
   for (let j = 0; j < e.n; j++) for (let b = 0; b < REGLES.billes; b++) {
@@ -149,11 +261,11 @@ function trajets(e, q, b, cases, blocages) {
     for (const s of suivants(p)) {
       let prise = null;
       if (s > L) {
-        if (s > L + REGLES.billes || moi.includes(s)) continue;
+        if (s > L + REGLES.billes || moi.includes(s) && !(k < n && e.evt === "saute")) continue;
       } else {
         const o = occupant(e, globale(e, q, s));
         if (o && !(o.j === q && o.b === b)) {
-          const pieu = estPieu(e, o.j, o.b), a = o.j === q, passe = k < n && !pieu && (a ? REGLES.passerSesBilles : REGLES.passerLesAutres);
+          const pieu = estPieu(e, o.j, o.b), a = o.j === q, passe = k < n && !pieu && (e.evt === "saute" || (a ? REGLES.passerSesBilles : REGLES.passerLesAutres));
           if (k === n && !pieu && !a) prise = o;
           else if (!passe) {
             blocages?.push({ ...o, pieu });
@@ -161,22 +273,31 @@ function trajets(e, q, b, cases, blocages) {
           }
         }
       }
-      if (k === n) out.push({ chemin: [...chemin, s], prise });
-      else aller(s, k + 1, [...chemin, s]);
+      if (k === n) {
+        const effet = declencher(e, q, b, s);
+        out.push({ chemin: [...chemin, s], prise, ...effet && { effet } });
+      } else aller(s, k + 1, [...chemin, s]);
     }
   })(moi[b], 1, []);
   return out;
 }
-var copie = (e) => ({ ...e, j: e.j.map((x) => ({ ...x, billes: [...x.billes] })) });
+var copie = (e) => ({ ...e, j: e.j.map((x) => ({ ...x, billes: [...x.billes], abris: [...x.abris || []] })) });
 function poser(e, a) {
-  if (a.prise) e.j[a.prise.j].billes[a.prise.b] = -1;
-  e.j[a.q].billes[a.b] = a.chemin.at(-1);
+  const abri = (j, b, v) => {
+    (e.j[j].abris ??= Array(REGLES.billes).fill(false))[b] = v;
+  };
+  for (const x of [a.prise, a.effet?.prise]) if (x) {
+    e.j[x.j].billes[x.b] = -1;
+    abri(x.j, x.b, false);
+  }
+  e.j[a.q].billes[a.b] = arrivee(a);
+  abri(a.q, a.b, a.effet?.t === "bouclier");
   return e;
 }
 function partager(e, j, reste, parts, out, blocages) {
-  const q = proprio(e, j);
-  for (let b = 0; b < REGLES.billes; b++) if (!parts.some((a) => a.q === q && a.b === b)) for (let n = 1; n <= reste; n++) for (const t of trajets(e, q, b, n, parts.length ? null : blocages)) {
-    const a = { q, b, n, ...t };
+  const q = proprio(e, j), f = facteur(e);
+  for (let b = 0; b < REGLES.billes; b++) if (!parts.some((a) => a.q === q && a.b === b)) for (let n = 1; n <= reste; n++) for (const t of trajets(e, q, b, n * f, parts.length ? null : blocages)) {
+    const a = { q, b, n: n * f, ...t };
     if (n === reste) out.push({ type: "avance", parts: [...parts, a] });
     else partager(poser(copie(e), a), j, reste - n, [...parts, a], out);
   }
@@ -185,11 +306,11 @@ function coups(e, j, carte, blocages) {
   const d = REGLES.cartes[carte.r], out = [], L = e.L, q = proprio(e, j), moi = e.j[q].billes;
   if (d.sort) {
     const b = moi.indexOf(-1), o = occupant(e, globale(e, q, 0));
-    if (b >= 0 && (!o || o.j !== q)) out.push({ type: "sort", parts: [{ q, b, n: 0, chemin: [0], prise: o }] });
+    if (b >= 0 && (!o || o.j !== q && !estPieu(e, o.j, o.b))) out.push({ type: "sort", parts: [{ q, b, n: 0, chemin: [0], prise: o }] });
   }
   if (d.partage) partager(e, j, d.avance, [], out, blocages);
   else if (d.avance) moi.forEach((_, b) => {
-    for (const t of trajets(e, q, b, d.avance, blocages)) out.push({ type: "avance", parts: [{ q, b, n: d.avance, ...t }] });
+    for (const t of trajets(e, q, b, d.avance * facteur(e), blocages)) out.push({ type: "avance", parts: [{ q, b, n: d.avance * facteur(e), ...t }] });
   });
   if (d.echange) {
     const P = [];
@@ -212,9 +333,18 @@ function bouger(e, j, c) {
   if (c.type === "echange") {
     e.j[c.cible.j].billes[c.cible.b] = c.retour;
     e.j[c.de.j].billes[c.de.b] = c.vers;
-  } else for (const a of c.parts) poser(e, a);
+    for (const x of [c.cible, c.de]) if (e.j[x.j].abris) e.j[x.j].abris[x.b] = false;
+    return;
+  }
+  if (e.fou?.vengeance) {
+    for (const a of c.parts) for (const x of [a.prise, a.effet?.prise]) if (x && x.j !== j && x.j !== partenaire(e, j)) {
+      e.jokers[x.j] = Math.min(FOU.jokersMax, e.jokers[x.j] + 1);
+      e.perdus[x.j] = { b: x.b, p: e.j[x.j].billes[x.b] };
+    }
+  }
+  for (const a of c.parts) poser(e, a);
 }
-var bilanVide = (n) => ({ prises: Array.from({ length: n }, () => Array(n).fill(0)), ...Object.fromEntries(["cases", "sorties", "jetees", "echanges"].map((k) => [k, Array(n).fill(0)])) });
+var bilanVide = (n) => ({ prises: Array.from({ length: n }, () => Array(n).fill(0)), ...Object.fromEntries(["cases", "sorties", "jetees", "echanges", "pieges"].map((k) => [k, Array(n).fill(0)])) });
 function compter(e, j, posees, c) {
   const b = e.bilan ??= bilanVide(e.n);
   if (!c) {
@@ -228,7 +358,8 @@ function compter(e, j, posees, c) {
   for (const a of c.parts) {
     if (c.type === "sort") b.sorties[j]++;
     else b.cases[j] += Math.abs(a.n);
-    if (a.prise) b.prises[j][a.prise.j]++;
+    for (const x of [a.prise, a.effet?.prise]) if (x) b.prises[j][x.j]++;
+    if (a.effet && b.pieges) b.pieges[j]++;
   }
 }
 function jouer(e, j, i, c) {
@@ -237,6 +368,12 @@ function jouer(e, j, i, c) {
   if (c) {
     bouger(e, j, c);
     if (rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j)))) e.gagnant = j;
+  }
+  const bis = e.bis === j && e.gagnant < 0 && moi.main.length > 0;
+  e.bis = -1;
+  if (bis) {
+    e.tour = j;
+    return posees;
   }
   e.tour = (j + 1) % e.n;
   if (e.gagnant < 0) {
@@ -258,7 +395,9 @@ function choisir(e, j) {
     let s = Math.random() * 4;
     if (c.type === "echange") for (const [x, q] of [[c.de, c.vers], [c.cible, c.retour]]) s += (q - e.j[x.j].billes[x.b]) * 0.6 * poids(x.j);
     else for (const x of c.parts) {
-      const p = e.j[x.q].billes[x.b], q = x.chemin.at(-1);
+      const p = e.j[x.q].billes[x.b], q = arrivee(x), y = x.effet?.prise;
+      if (x.effet) s += { trappe: -30, bouclier: 12 }[x.effet.t] || 0;
+      if (y) s += y.j === ami ? -70 : 25;
       s += c.type === "sort" ? 45 : (q - p) * 0.5;
       if (x.prise) s += x.prise.j === ami ? -70 : 25 + Math.max(0, e.j[x.prise.j].billes[x.prise.b]) * 0.4;
       if (q > e.L && p <= e.L) s += 50;
@@ -268,7 +407,7 @@ function choisir(e, j) {
   return m;
 }
 function choisirDon(e, j) {
-  const coince = (q) => e.j[q].billes.every((p) => p < 0 || p > e.L) && e.j[q].billes.includes(-1), m = e.j[j].main, sorties = m.filter((c) => REGLES.cartes[c.r].sort).length, aide = coince(partenaire(e, j)) && (sorties > 1 || !coince(j));
+  const coince = (q) => e.j[q].billes.every((p) => p < 0 || p > e.L) && e.j[q].billes.includes(-1), m = e.j[j].main, sorties = m.filter((c) => REGLES.cartes[c.r].sort).length, aide = e.evt !== "cadeau" && coince(partenaire(e, j)) && (sorties > 1 || !coince(j));
   let offert = false;
   return m.map((c, i) => {
     const d = REGLES.cartes[c.r];
@@ -375,19 +514,21 @@ function vue(p, moi, depuis = -1) {
     statut: p.statut,
     n: p.n,
     equipe: p.equipe,
+    fou: p.fou ?? null,
     groupe: p.groupe ?? null,
     version: p.version,
     seq: p.seq,
     moi,
     hote: hoteDe(p),
     sieges: p.sieges.map((s) => ({ nom: s.nom, formes: s.formes, humain: !!s.cle, absent: !!s.absent })),
-    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === "fini" ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x) => ({ billes: x.billes, cartes: x.main.length })) },
+    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, fou: e.fou ?? null, evt: e.evt ?? null, pieges: e.pieges ?? [], jokers: e.jokers ?? null, perdus: e.perdus ?? null, bis: e.bis ?? -1, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === "fini" ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x) => ({ billes: x.billes, abris: x.abris ?? null, cartes: x.main.length, ...e.evt === "table" ? { main: x.main } : {} })) },
+    // « Cartes sur table » : seul cas où les mains sont montrées
     coups: p.coups.filter((c) => c.s > depuis)
   };
 }
 function tour(p, j, i, c, auto) {
   const e = p.etat, manche = e.manche, par = c ? null : analyser(e, j).par, cartes = jouer(e, j, i, c);
-  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x) => x.main.length)) : 0, donneur: e.donneur, num: e.donne });
+  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x) => x.main.length)) : 0, donneur: e.donneur, num: e.donne, ...e.manche > manche ? { evt: e.evt ?? null, pieges: e.pieges ?? [] } : {} });
   p.coups = p.coups.slice(-GARDES);
   if (e.gagnant >= 0) p.statut = "fini";
 }
@@ -402,10 +543,20 @@ function avancer(p) {
       continue;
     }
     if (!automatique(p, e.tour)) return;
-    const j = e.tour, r = choisir(e, j);
+    const j = e.tour, w = choisirPouvoir(e, j);
+    if (w) {
+      utiliser(p, j, w);
+      continue;
+    }
+    const r = choisir(e, j);
     tour(p, j, r.i, r.c, true);
   }
 }
+var utiliser = (p, j, x) => {
+  pouvoir(p.etat, j, x);
+  p.coups.push({ s: ++p.seq, j, pouvoir: x });
+  p.coups = p.coups.slice(-GARDES);
+};
 var signalerEchange = (p) => {
   p.coups.push({ s: ++p.seq, troc: true });
   p.coups = p.coups.slice(-GARDES);
@@ -416,9 +567,9 @@ function commencer(p) {
     delete s.absent;
     if (!s.nom) s.nom = libres.shift() ?? "Auto " + (j + 1);
   });
-  p.etat = nouvelle(p.n, REGLES.departLance, p.equipe);
+  p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, p.fou);
   p.etat.qui = p.sieges.map((s) => s.cle ? s.nom : null);
-  p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, billes: p.etat.j.map((x) => [...x.billes]), donne: Math.max(...p.etat.j.map((x) => x.main.length)) }];
+  p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, evt: p.etat.evt, pieges: p.etat.pieges, billes: p.etat.j.map((x) => [...x.billes]), donne: Math.max(...p.etat.j.map((x) => x.main.length)) }];
   p.statut = "jeu";
   avancer(p);
 }
@@ -453,7 +604,7 @@ async function lire(code) {
 async function enregistrer(p) {
   const qui = p.etat.qui;
   if (!p.groupe || !p.etat.bilan || !qui || qui.filter(Boolean).length < 2) return;
-  const { error } = await base.from("toc_resultats").insert({ groupe: p.groupe.code, equipe: !!p.etat.equipe, joueurs: resultat(p.etat, qui) });
+  const { error } = await base.from("toc_resultats").insert({ groupe: p.groupe.code, equipe: !!p.etat.equipe, fou: !!p.etat.fou, joueurs: resultat(p.etat, qui) });
   if (error) console.error("résultat non enregistré", error);
 }
 async function lireGroupe(code) {
@@ -469,7 +620,7 @@ async function modifier(code, f) {
     const p = await lire(code), avant = p.version, statut = p.statut;
     if (await f(p) === false) return p;
     p.version++;
-    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: (/* @__PURE__ */ new Date()).toISOString() }).eq("code", p.code).eq("version", avant).select("code");
+    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: (/* @__PURE__ */ new Date()).toISOString() }).eq("code", p.code).eq("version", avant).select("code");
     if (error) throw error;
     if (data.length) {
       if (statut === "jeu" && p.statut === "fini") await enregistrer(p);
@@ -514,7 +665,7 @@ async function traiter(d) {
       const sieges = Array.from({ length: n }, vide);
       sieges[0] = { nom, formes: formesPropres(d.formes), cle: await empreinte(jeton), hote: true };
       for (let k = 0; k < 8; k++) {
-        const code = tirer2(5), { data, error } = await table().insert({ code, n, sieges, groupe }).select().single();
+        const code = tirer2(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: fouPropre(d.fou) }).select().single();
         if (!error) return { jeton, vue: vue(data, 0) };
         if (error.code !== "23505") throw error;
       }
@@ -563,6 +714,12 @@ async function traiter(d) {
         p.equipe = !!d.equipe;
         taille(p, p.n);
       });
+    case "fou":
+      return agir((p, j) => {
+        hoteSeul(p, j);
+        dansSalon(p);
+        p.fou = fouPropre(d.fou);
+      });
     case "grouper": {
       const g = d.groupe ? await lireGroupe(d.groupe) : null;
       return agir((p, j) => {
@@ -592,9 +749,10 @@ async function traiter(d) {
       throw new Refus("Réessaie");
     }
     case "groupe-voir": {
-      const groupe = await lireGroupe(d.groupe), { data, error } = await base.from("toc_resultats").select("joueurs").eq("groupe", groupe.code).order("id", { ascending: false }).limit(1e3);
+      const groupe = await lireGroupe(d.groupe), { data, error } = await base.from("toc_resultats").select("joueurs,fou").eq("groupe", groupe.code).order("id", { ascending: false }).limit(1e3);
       if (error) throw error;
-      return { groupe, classement: classement(data) };
+      const R = data;
+      return { groupe, classement: classement(R.filter((x) => !x.fou)), fou: classement(R.filter((x) => x.fou)) };
     }
     case "place":
       return agir((p, j) => {
@@ -631,6 +789,18 @@ async function traiter(d) {
           tour(p, j, Number(d.i), c, false);
         }
         avancer(p);
+      });
+    case "pouvoir":
+      return agir((p, j) => {
+        enMain(p, j);
+        if (p.etat.phase || p.etat.tour !== j) throw new Refus("Ce n'est pas ton tour");
+        if (d.seq !== p.seq) throw new Refus("Le plateau a changé");
+        const x = { t: String(d.t), ...d.t === "voler" ? { k: Number(d.k) } : {} };
+        try {
+          utiliser(p, j, x);
+        } catch {
+          throw new Refus("Ce joker n'est pas possible");
+        }
       });
     case "donner":
       return agir((p, j) => {

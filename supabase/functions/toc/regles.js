@@ -1,5 +1,5 @@
 // Toutes les règles modifiables sont ici. Le moteur lit ce fichier et rien d'autre.
-export const VERSION = 4; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
+export const VERSION = 5; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
 export const REGLES = {
   casesParJoueur: 16,                  // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
   billes: 4,
@@ -25,6 +25,26 @@ export const REGLES = {
     V: { echange: true, aide: 'Échange' }, D: { avance: 12, aide: '+12' }, R: { sort: true, avance: 13, aide: 'Sort / 13' },
   },
 };
+// Mode « Toc fou » : tout se règle à la création de la partie. Les textes servent aussi à l'écran.
+export const FOU = {
+  evenements: {
+    arriere: { nom: 'Marche arrière', texte: 'Toutes les cartes reculent, sauf le 4 qui avance.' },
+    table: { nom: 'Cartes sur table', texte: 'Tout le monde voit les cartes de tout le monde.' },
+    fragile: { nom: 'Pieux fragiles', texte: "Plus personne n'est à l'abri : les pieux et les boucliers se mangent." },
+    saute: { nom: 'Saute-mouton', texte: 'On peut passer par-dessus les pions, sauf les pieux.' },
+    double: { nom: 'Double dose', texte: 'Chaque carte compte double. Le 7 partage 14 cases, deux par deux.' },
+    cadeau: { nom: 'Cadeau empoisonné', texte: 'Chacun donne une carte au joueur suivant.' },
+  },
+  pieges: {
+    tremplin: { nom: 'Tremplin', texte: 'Tu rebondis de 4 cases, au plus loin devant ton couloir.' },
+    portail: { nom: 'Portail', texte: "Tu ressors par l'autre trou du même genre." },
+    bouclier: { nom: 'Bouclier', texte: "Ton pion est protégé comme un pieu, jusqu'à son prochain coup." },
+    trappe: { nom: 'Trappe', texte: 'Ton pion retourne dans ta réserve.' },
+  },
+  frequences: { toujours: 1, parfois: .5 }, quantites: { peu: .75, normal: 1.25, beaucoup: 2 }, // pièges par joueur
+  rebond: 4, jokersMax: 2,
+};
+export const FOU_DEPART = { evenements: Object.keys(FOU.evenements), pieges: Object.keys(FOU.pieges), frequence: 'toujours', quantite: 'normal', vengeance: false };
 export const JOUEURS = [
   { nom: 'Jaune', c: '#f5a300' }, { nom: 'Rouge', c: '#c9242b' }, { nom: 'Vert', c: '#128a57' }, { nom: 'Bleu', c: '#1f4fc4' },
   { nom: 'Violet', c: '#7d3bb0' }, { nom: 'Orange', c: '#e8540c' }, { nom: 'Blanc', c: '#f4f1ea' }, { nom: 'Turquoise', c: '#12b5b8' },

@@ -43,3 +43,6 @@ alter table public.toc_groupes enable row level security;   -- aucune règle : a
 alter table public.toc_resultats enable row level security;
 revoke all on public.toc_groupes, public.toc_resultats from anon, authenticated;
 grant select, insert, update, delete on public.toc_groupes, public.toc_resultats to service_role;
+-- Mode « Toc fou » : réglages de la partie, et résultats comptés dans un classement à part
+alter table public.toc_parties add column if not exists fou jsonb;
+alter table public.toc_resultats add column if not exists fou boolean not null default false;
