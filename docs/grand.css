@@ -1,4 +1,4 @@
-/* Tablettes et ordis. Le téléphone garde les styles de index.html ; ecran.js doit utiliser la même condition que « LARGE ». */
+/* Tablettes, ordis et téléphone couché. Le téléphone debout garde les styles de index.html ; ecran.js doit utiliser les mêmes conditions que « LARGE ». */
 @media(hover:hover) and (pointer:fine){
   button:not(:disabled):hover{filter:brightness(1.12)}#main:not(.attend) .carte:not(.non):not(.choisie):hover{transform:translateX(var(--x)) translateY(calc(var(--y) - 12px)) rotate(var(--r));filter:none}#main .carte.non:hover{filter:brightness(.5)}#main.attend .carte:hover{filter:brightness(.72)}
 }
@@ -19,8 +19,8 @@
   #fil{height:92px}#fil p{font-size:18px;min-height:42px;border-radius:21px}#bandeau{font-size:19px;min-height:54px;border-radius:27px;padding:6px 8px 6px 20px}#options button,#jeter,#aide,#joker{height:50px;border-radius:25px;padding:0 20px}
   #coach{max-width:660px}#coach p{font-size:20px}.etiquette{font-size:18px}
 }
-/* Ordi et tablette couchée : le plateau prend toute la hauteur, le reste va dans un panneau à droite */
-@media (min-width:900px) and (min-aspect-ratio:1/1) and (min-height:561px){
+/* Ordi, tablette et téléphone couchés : le plateau prend toute la hauteur, le reste va dans un panneau à droite */
+@media (min-width:900px) and (min-aspect-ratio:1/1) and (min-height:561px),(min-width:540px) and (min-aspect-ratio:1/1) and (max-height:560px){
   :root{--pan:clamp(400px,32vw,500px)}
   #ombre{background:linear-gradient(90deg,color-mix(in srgb,var(--nuit) 24%,transparent),transparent 30%)}
   #accueil>*{max-width:none}#titre{position:fixed;inset:0 auto auto 0;width:calc(100vw - var(--pan));padding:30px 0 0 40px}#titre h1{font-size:clamp(84px,9vw,136px)}#titre p{font-size:18px;max-width:9em}#edition{position:fixed;top:auto;bottom:28px;left:40px;right:auto;display:flex;align-items:center;gap:14px}
@@ -45,3 +45,26 @@
 @media (min-width:1600px) and (min-aspect-ratio:1/1) and (min-height:900px){#partie{--k:1.28}#bandeau{font-size:18px}#fil p{font-size:17px}}
 @media (min-width:900px) and (min-aspect-ratio:1/1) and (min-height:561px) and (max-height:719px){#joueurs{grid-template-columns:1fr 1fr}#joueurs li,#joueurs.serre li{height:36px;padding:0 10px}#titre h1{font-size:84px}#choix{gap:10px;padding:16px 20px}#coach{min-height:190px}}
 #clavier{margin:0;font-size:14px;font-weight:500;line-height:1.7;opacity:.9}#clavier kbd{font:inherit;font-weight:700;border-radius:7px;padding:2px 8px;background:color-mix(in srgb,var(--texte) 16%,transparent)}
+/* Téléphone couché : le même panneau, en compact */
+#ombre{padding-left:env(safe-area-inset-left)} /* lu par app.js : largeur de l'encoche */
+@media (min-width:540px) and (min-aspect-ratio:1/1) and (max-height:560px){
+  :root{--pan:calc(clamp(300px,45vw,400px) + env(safe-area-inset-right))}
+  #titre{padding:10px 0 0 max(16px,env(safe-area-inset-left))}#titre h1{font-size:46px}#titre p{display:none}#edition{left:max(16px,env(safe-area-inset-left));bottom:12px;gap:10px}
+  #choix{padding:12px calc(14px + env(safe-area-inset-right)) 12px 14px;gap:8px;border-radius:24px 0 0 24px}#choix>.local.vitesse{display:none}#choix .gros,#choix .creux{height:46px}#biomes{margin:0 -14px;padding:0 14px}#biomes button{height:42px}#equipe,#attables{margin:0 -14px;padding:0 14px}#equipe img,#attables img{width:40px;height:40px}#choix .bloc{gap:8px}#choix .champ{height:46px}#choix .pion{width:46px;height:46px}#choix .pion img{width:42px;height:42px}
+  #partie{--k:.84;gap:5px;padding:8px calc(10px + env(safe-area-inset-right)) 0 10px;border-radius:24px 0 0 24px}
+  #partie header{gap:6px}#partie .rond{width:40px;height:40px}#compter,#reagir{top:8px;left:calc(100vw - var(--pan) + 56px)}#reagir{left:calc(100vw - var(--pan) + 102px)}
+  #donne{position:fixed;top:10px;left:calc(100vw - var(--pan) + 148px);right:calc(56px + env(safe-area-inset-right));height:36px;padding:0 10px;font-size:13px;gap:6px}#donne .trait{width:16px;height:16px}#donne p{gap:5px}
+  #partie header #joueurs,#partie header #joueurs.serre{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}#joueurs li,#joueurs.serre li{flex-direction:column;justify-content:center;gap:0;height:38px;padding:0 3px;border-radius:12px;font-size:14px}#joueurs em{font-size:13px;line-height:1.15}#joueurs.serre em{display:none}#joueurs span,#joueurs.serre span{gap:4px}#joueurs i{width:13px;height:13px}#joueurs i.ami{width:8px;height:8px;margin-left:-6px}
+  #joueurs .donneur,#joueurs.serre .donneur{width:14px;height:14px;order:0}#joueurs.serre .donneur{position:absolute;right:1px;bottom:2px;width:12px;height:12px}#joueurs u,#joueurs.serre u{position:absolute;left:3px;top:3px;bottom:auto;margin:0;flex-direction:column}#joueurs u .trait{width:11px;height:11px}
+  #partie footer{gap:5px}#fil{gap:1px;-webkit-mask:linear-gradient(transparent,#000 14px);mask:linear-gradient(transparent,#000 14px)}#fil p{font-size:14px;min-height:28px;border-radius:14px;padding:1px 10px 1px 2px}#fil img{width:24px;height:24px}
+  #bandeau{min-height:38px;border-radius:19px;padding:3px 8px;gap:4px 8px;font-size:15px}#options{gap:5px;padding:0 0 3px}#options button{height:38px;min-width:36px;padding:0 11px}#main{height:126px}.carte{bottom:9px}
+  #palette{top:54px;right:calc(10px + env(safe-area-inset-right));width:calc(var(--pan) - 20px - env(safe-area-inset-right));max-height:calc(100dvh - 62px)}#palette .emoji{flex:0 0 calc(12.5% - 5.3px);font-size:26px;height:44px}
+  #mesure{left:max(10px,env(safe-area-inset-left));top:8px;max-width:calc(100vw - var(--pan) - 20px)}
+  #coach{min-height:142px;padding:4px 4px 8px 14px;gap:0;border-radius:18px}#coach p{font-size:15px;line-height:1.25}#coach-suite{height:38px}#coach .rond{width:36px;height:36px}.guide #bandeau:not(:has(#etat:not(:empty))){display:none}
+  .nb span{white-space:nowrap;width:78px;font-size:15px}.nb button{flex:none}#donne{overflow:hidden}#joueurs.serre li{font-size:13px}#joueurs.serre span{gap:2px}#joueurs.serre i{width:11px;height:11px}#joueurs.serre i.ami{width:7px;height:7px;margin-left:-5px}
+  #a-toi{font-size:60px}#fin{padding:8px 8px 8px max(8px,env(safe-area-inset-left))}#evenement{padding:12px}
+}
+@media (min-width:540px) and (max-width:760px) and (min-aspect-ratio:1/1) and (max-height:560px){#donne span{display:none}}
+@media (min-width:540px) and (min-aspect-ratio:1/1) and (max-height:385px){#partie footer:has(#options:not([hidden])) #fil{visibility:hidden}}
+@media (min-width:540px) and (min-aspect-ratio:1/1) and (max-height:345px){#partie{--k:.74}#main{height:112px}}
+@media (min-width:540px) and (min-aspect-ratio:1/1) and (max-height:375px){#choix,#choix .bloc{gap:6px}#choix{padding-top:8px;padding-bottom:8px}#choix .lien{min-height:38px}#choix .seg button{height:36px}#choix .gros,#choix .creux,#choix .champ{height:42px}#equipe img,#attables img{width:36px;height:36px}}

@@ -12,7 +12,7 @@ import { moments } from './bilan.js';
 import * as amis from './amis.js';
 import { dessin, nomPiege } from './fou.js';
 import { ETAPES, RETENIR, FAUSSES, depart, coupAdverse } from './guide.js';
-import { large, SOURIS, PETIT, MOTS, geste } from './ecran.js';
+import { large, SOURIS, PETIT, MOTS, geste, PEUT_TOURNER, tourner } from './ecran.js';
 import { reveiller, jouerSon, activer, choisirAmbiance } from './sons.js';
 const $ = i => document.getElementById(i), attente = ms => new Promise(r => setTimeout(r, ms));
 $('version').textContent = 'Version ' + EDITION; $('ensemble').textContent = MOTS.ensemble; $('humain').textContent = MOTS.ici; $('passe-mot').textContent = MOTS.passe;
@@ -23,7 +23,7 @@ document.addEventListener('visibilitychange', verifierVersion); addEventListener
 const VITESSES = [['Lente', 2, '×½'], ['Normale', 1, '×1'], ['Rapide', .5, '×2'], ['Éclair', .16, '×6']];
 const lire = (k, d) => { try { return JSON.parse(localStorage.getItem('toc-' + k)) ?? d; } catch { return d; } }, garder = (k, v) => { try { localStorage.setItem('toc-' + k, JSON.stringify(v)); } catch {} };
 const premiere = lire('reglages', null) === null && !lire('guide', false); // personne n'a encore joué sur ce téléphone
-const reg = { equipe: false, biome: 'volcan', n: 4, vitesse: 1, son: true, suivre: false, dessus: false, ralenti: true, ...lire('reglages', {}) }; reg.fou = { actif: false, ...FOU_DEPART, ...reg.fou }; const fouChoisi = () => reg.fou.actif ? fouPropre(reg.fou) : null; if (!BIOMES[reg.biome]) reg.biome = 'volcan'; if (!(reg.n >= 2 && reg.n <= 8)) reg.n = 4; if (!VITESSES[reg.vitesse]) reg.vitesse = 1;
+const reg = { equipe: false, biome: 'volcan', n: 4, vitesse: 1, son: true, suivre: false, dessus: false, ralenti: true, rotation: true, ...lire('reglages', {}) }; reg.fou = { actif: false, ...FOU_DEPART, ...reg.fou }; const fouChoisi = () => reg.fou.actif ? fouPropre(reg.fou) : null; if (!BIOMES[reg.biome]) reg.biome = 'volcan'; if (!(reg.n >= 2 && reg.n <= 8)) reg.n = 4; if (!VITESSES[reg.vitesse]) reg.vitesse = 1;
 const PRENOMS = ['Toi', 'Jean', 'Paul', 'Léa', 'Zoé', 'Hugo', 'Nina', 'Max'];
 reg.joueurs = PRENOMS.map((nom, i) => ({ nom, formes: {}, humain: i === 0, ...(reg.joueurs?.[i] || {}) }));
 const sur = t => String(t).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`), brut = j => reg.joueurs[j].nom || PRENOMS[j], forme = j => formeValide(reg.biome, reg.joueurs[j].formes[reg.biome], j);
@@ -115,7 +115,10 @@ const ouvrirJournal = () => { $('liste').innerHTML = journal.map(x => `<li>${x.j
 $('fil').onclick = $('voir').onclick = ouvrirJournal; $('clore').onclick = () => { $('journal').hidden = true; }; $('journal').addEventListener('click', ev => { if (ev.target.id === 'journal') $('journal').hidden = true; });
 
 // --- écrans
-const mesurer = () => { const cote = matchMedia('(min-aspect-ratio:1/1) and (max-height:560px)').matches, h = x => document.querySelector(x).getBoundingClientRect(); S.taille(large() ? { h: enJeu ? 14 : 64, b: 14, d: h(enJeu ? '#partie' : '#choix').width } : enJeu ? cote ? { h: 0, b: 0, d: innerWidth / 2 } : { h: h('#partie header').height + (guide ? 0 : 34), b: h('#partie footer').height, d: 0 } : cote ? { h: 0, b: 0, d: innerWidth * .52 } : { h: h('#titre').height - 14, b: innerHeight - h('#choix').top, d: 0 }); };
+const mesurer = () => { // place laissée au plateau : h, b, d, g = ce qui est pris en haut, en bas, à droite et par l'encoche à gauche
+  const r = x => document.querySelector(x).getBoundingClientRect(), bas = innerHeight <= 560; if (large()) return S.taille({ h: enJeu ? bas ? 6 : 14 : bas ? 10 : 64, b: bas ? 6 : 14, d: r(enJeu ? '#partie' : '#choix').width, g: parseFloat(getComputedStyle($('ombre')).paddingLeft) || 0 });
+  S.taille(enJeu ? { h: r('#partie header').height + (guide ? 0 : 34), b: r('#partie footer').height, d: 0, g: 0 } : { h: r('#titre').height - 14, b: innerHeight - r('#choix').top, d: 0, g: 0 });
+};
 function ecran(jeu) { outil(false); palette(false); cinema(false); enJeu = jeu; $('accueil').hidden = jeu; $('partie').hidden = !jeu; $('menu').hidden = $('fin').hidden = $('fiche').hidden = $('journal').hidden = $('passe').hidden = $('evenement').hidden = $('infos').hidden = $('fou').hidden = true; $('fil').textContent = ''; S.mode(!jeu); mesurer(); veiller(jeu); $('neuf').textContent = table ? 'Quitter la partie' : 'Recommencer'; $('reagir').hidden = plusieurs(); }
 let veille = null; async function veiller(v) { try { if (v && !veille) { veille = await navigator.wakeLock?.request('screen'); veille?.addEventListener('release', () => { veille = null; }); } else if (!v) { await veille?.release(); veille = null; } } catch { veille = null; } } // l'écran reste allumé pendant la partie
 document.addEventListener('visibilitychange', () => { if (!document.hidden && enJeu) veiller(true); });
@@ -139,6 +142,7 @@ addEventListener('keydown', ev => {
   else if (/^c$/i.test(k) && !guide) outil(!regle); else if (/^v$/i.test(k)) $('dessus').click();
 });
 const reposer = () => { if (!resoudre || !sel) return; if (sel.parts.length) S.placer(e); sel = null; choix = -1; boutons(); S.montrer([]); afficher(); dire('À toi : choisis une carte'); };
+$('rotation').hidden = !PEUT_TOURNER || !PETIT; const peindreRotation = () => { $('rotation').setAttribute('aria-pressed', reg.rotation); tourner(reg.rotation || !PETIT); }; $('rotation').onclick = () => { reg.rotation = !reg.rotation; noter(); peindreRotation(); }; peindreRotation();
 $('clavier').hidden = !SOURIS || PETIT; $('plein').hidden = PETIT || !document.fullscreenEnabled || matchMedia('(display-mode:standalone)').matches;
 $('plein').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }; document.addEventListener('fullscreenchange', () => $('plein').setAttribute('aria-pressed', !!document.fullscreenElement));
 

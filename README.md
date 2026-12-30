@@ -30,7 +30,7 @@ Mode facultatif : événements, trous piégés et vengeance. Textes et réglages
 
 ## Tailles d'écran
 
-Le téléphone utilise les styles de `docs/index.html`. `docs/grand.css` ajoute deux mises en page : ordi ou tablette couchée (plateau à gauche, panneau à droite) et tablette debout (tout en plus grand). La condition du premier cas est répétée dans `docs/ecran.js` : change les deux ensemble.
+Le téléphone utilise les styles de `docs/index.html`. `docs/grand.css` ajoute deux mises en page : ordi, tablette ou téléphone couché (plateau à gauche, panneau à droite) et tablette debout (tout en plus grand). Les conditions du premier cas sont répétées dans `docs/ecran.js` : change les deux ensemble.
 
 ## Vérifier
 

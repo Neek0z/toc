@@ -235,16 +235,16 @@ export function creerScene(canvas) {
     return vues[idBio + forme + j] ??= (() => { const T = 200, f = figurine(idBio, forme, j), c = toile(T); petite.environment = scene.environment; petite.add(f); const r = rendu.getPixelRatio(), om = rendu.shadowMap.needsUpdate; rendu.shadowMap.needsUpdate = false; rendu.setPixelRatio(1); rendu.setSize(T, T, false); rendu.render(petite, camP); c.getContext('2d').drawImage(canvas, 0, 0); petite.remove(f); rendu.setPixelRatio(r); rendu.setSize(w, hh, false); rendu.shadowMap.needsUpdate = om; if (!aRefaire) { aRefaire = true; queueMicrotask(() => { aRefaire = false; rendu.render(scene, cam); sale(); }); } return c.toDataURL(); })();
   }
   // --- cadrage : la plus petite distance où tout le plateau tient entre les panneaux
-  let marges = { h: 60, b: 200, d: 0 }, dessus = false, libre = false, accueil = false, w = 1, hh = 1;
+  let marges = { h: 60, b: 200, d: 0, g: 0 }, dessus = false, libre = false, accueil = false, w = 1, hh = 1;
   const pose = (d, el) => new THREE.Vector3(0, Math.sin(el) * d, Math.cos(el) * d);
   function cadrer(ms = 600) {
-    libre = false; if (cinema) { deface(cinema); cinema = null; } lenteur = 1; const dispo = hh - marges.h - marges.b, large = w - marges.d, el = accueil ? (marges.d ? .8 : .66) : dessus ? 1.54 : hh <= 560 ? (large < dispo * 1.05 ? 1 : .8) : Math.max(.8, Math.min(w < 700 ? 1 : 1.1, Math.asin(Math.min(1, dispo / large)))), cible = new THREE.Vector3(), test = new THREE.PerspectiveCamera(cam.fov, w / hh, 1, 200), R = accueil ? 10.1 : 10.5; let d = 15, bas = 0;
+    libre = false; if (cinema) { deface(cinema); cinema = null; } lenteur = 1; const dispo = hh - marges.h - marges.b, large = w - marges.d - marges.g, el = accueil ? (marges.d ? .8 : .66) : dessus ? 1.54 : Math.max(.8, Math.min(w < 700 ? 1 : 1.1, Math.asin(Math.min(1, dispo / large)))), cible = new THREE.Vector3(), test = new THREE.PerspectiveCamera(cam.fov, w / hh, 1, 200), R = accueil ? 10.1 : 10.5; let d = 15, bas = 0;
     for (; d < 78; d += .5) {
       test.position.copy(pose(d, el)); test.lookAt(cible); test.updateMatrixWorld(); let y0 = 9, y1 = -9, x = 0;
       for (let i = 0; i < 24; i++) { const q = pt(R, i * TAU / 24).project(test); x = Math.max(x, Math.abs(q.x)); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
       bas = (y0 + y1) / 2; if (x * w < large - 4 && (y1 - y0) / 2 * hh < dispo - 24) break;
     }
-    cam.setViewOffset(w, hh, marges.d / 2, (marges.b - marges.h) / 2 - bas * hh / 2, w, hh); return viser(pose(d, el).applyAxisAngle(new THREE.Vector3(0, 1, 0), regard), cible, ms);
+    cam.setViewOffset(w, hh, (marges.d - marges.g) / 2, (marges.b - marges.h) / 2 - bas * hh / 2, w, hh); return viser(pose(d, el).applyAxisAngle(new THREE.Vector3(0, 1, 0), regard), cible, ms);
   }
   let cible = null;
   function viser(p, c, ms) {
@@ -255,7 +255,7 @@ export function creerScene(canvas) {
   // Moment fort : la caméra plonge vers un trou, en restant au-dessus du plateau pour que le décor ne la gêne pas, puis revient
   const deface = x => { for (const [m, r] of x.tours || []) m.rotation.y = r; if (secteur) secteur.visible = tourJ >= 0; }; // remet les pions dans leur sens
   function plonger(j, b, p, victime, ms = 360) {
-    const deja = !!cinema; cinema ??= { ...(cible ? visee : { p: cam.position.clone(), c: ctl.target.clone() }), libre }; const c = place(j, b, p).setY(.95), D = w - marges.d < (hh - marges.h - marges.b) * .8 ? 10.5 : 8.5, t0 = Math.atan2(cam.position.x - ctl.target.x, cam.position.z - ctl.target.z); let m = null;
+    const deja = !!cinema; cinema ??= { ...(cible ? visee : { p: cam.position.clone(), c: ctl.target.clone() }), libre }; const c = place(j, b, p).setY(.95), D = w - marges.d - marges.g < (hh - marges.h - marges.b) * .8 ? 10.5 : 8.5, t0 = Math.atan2(cam.position.x - ctl.target.x, cam.position.z - ctl.target.z); let m = null;
     for (const d of [0, .35, -.35, .7, -.7, 1.05, -1.05, 1.4, -1.4, 1.75, -1.75, 2.1, -2.1, 2.5, -2.5]) { const q = new THREE.Vector3().setFromSphericalCoords(D, 1.1, t0 + d).add(c), r = Math.hypot(q.x, q.z); if (!m || r < m.r) m = { q, r, d }; if (r < 10.3) break; }
     deface(cinema); if (secteur) secteur.visible = false; cinema.face = Math.atan2(m.q.x - c.x, m.q.z - c.z) + .35; cinema.tours = [[j, b], [victime.j, victime.b]].map(([k, i]) => [billes[k][i], billes[k][i].rotation.y]); cinema.tours.forEach(([o], i) => { o.rotation.y = cinema.face - i * .5; }); // les pions regardent la caméra
     return viser(m.q, c, deja ? ms : ms + Math.abs(m.d) * 170);

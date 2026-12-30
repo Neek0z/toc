@@ -140,7 +140,6 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 .carte small{font-size:calc(13px*var(--k,1));font-weight:600;color:var(--petit);line-height:1.050;letter-spacing:-.01em}
 #main.attend .carte{transform:translateX(var(--x)) translateY(calc(var(--y) + 26px)) rotate(var(--r));filter:brightness(.72)}
 .carte.non{filter:brightness(.5)}#main .carte.choisie{transform:translateX(var(--x)) translateY(calc(var(--y) - 20px));box-shadow:0 0 0 3px var(--texte),0 12px 22px #000a;z-index:2}
-@media(min-aspect-ratio:1/1) and (max-height:560px){#partie header{left:50%}#partie footer{left:50%}#coach{min-height:132px;padding-top:4px;gap:0}#coach p{font-size:15px}#coach-suite{height:40px}#compter{top:12px}#reagir{top:12px;right:52%}#donne{top:16px;left:25%;max-width:calc(50vw - 136px)}#palette{top:64px;right:52%;max-height:calc(100dvh - 76px)}#mesure{top:12px;right:52%}#accueil{align-items:flex-end}#accueil>*{width:52%}#titre{position:fixed;left:0;top:0;width:48%}#choix{margin-top:auto;border-radius:26px 0 0 0}}
 </style>
 <section id="partie" hidden><div id="cadre"></div><b id="a-toi" hidden></b>
   <header><button class="rond" id="ouvrir" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><ul id="joueurs"></ul><div id="coach" hidden><div class="rang"><i id="coach-points"></i><button class="rond" id="coach-fermer" aria-label="Quitter la partie guidée"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><p id="coach-texte" role="status"></p><button id="coach-suite" hidden>Suivant</button></div><button class="rond" id="allure" aria-label="Changer la vitesse">×1</button></header>
@@ -178,6 +177,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
   <button class="option" id="suivre" aria-pressed="false">Suivre l'action de près</button>
   <button class="option" id="ralenti" aria-pressed="true">Ralenti quand un pion est mangé</button>
   <button class="option" id="son" aria-pressed="true">Son</button>
+  <button class="option" id="rotation" aria-pressed="true" hidden>Tourner avec le téléphone</button>
   <button class="option" id="plein" aria-pressed="false" hidden>Plein écran</button>
   <p id="clavier" hidden><kbd>1</kbd> à <kbd>5</kbd> choisir une carte, <kbd>Entrée</kbd> la jouer s'il n'y a qu'un coup possible, <kbd>Échap</kbd> annuler, <kbd>C</kbd> compter, <kbd>V</kbd> vue de dessus. Molette pour zoomer, double clic pour recentrer.</p>
   <button class="creux" id="voir">Historique de la partie</button>
