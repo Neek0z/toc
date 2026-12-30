@@ -34,10 +34,11 @@ addEventListener('pointerdown', reveiller, true); addEventListener('pointerup', 
 // Range les joueurs par équipe (partenaires côte à côte), ou simplement à la suite
 const parEquipe = (n, equipe, f) => equipe ? Array.from({ length: n / 2 }, (_, j) => `<div class="duo">${f(j)}${f(j + n / 2)}</div>`).join('') : Array.from({ length: n }, (_, j) => f(j)).join('');
 // --- réglages
+let vuBiome = '';
 function peindreReglages() {
-  const b = BIOMES[reg.biome]; for (const [k, v] of Object.entries(b.ui)) document.documentElement.style.setProperty('--' + k, v);
+  const garde = $('biomes').scrollLeft, b = BIOMES[reg.biome]; for (const [k, v] of Object.entries(b.ui)) document.documentElement.style.setProperty('--' + k, v);
   $('mot').textContent = b.mot; document.querySelector('meta[name=theme-color]')?.setAttribute('content', b.ui.nuit); $('nb').textContent = reg.n + ' joueurs'; $('moins').disabled = reg.n <= 2; $('plus').disabled = reg.n >= JOUEURS.length;
-  $('biomes').innerHTML = Object.entries(BIOMES).map(([id, x]) => `<button data-b="${id}" aria-pressed="${id === reg.biome}" style="--f:${x.ui.accent};--t:${x.ui.sur}">${x.nom}</button>`).join('');
+  $('biomes').innerHTML = Object.entries(BIOMES).map(([id, x]) => `<button data-b="${id}" aria-pressed="${id === reg.biome}" style="--f:${x.ui.accent};--t:${x.ui.sur}">${x.nom}</button>`).join(''); if (vuBiome !== reg.biome) { const z = $('biomes'), x = z.querySelector('[aria-pressed=true]'); z.scrollLeft = garde; if (z.clientWidth) { vuBiome = reg.biome; z.scrollLeft = x.getBoundingClientRect().left - z.getBoundingClientRect().left + z.scrollLeft - (z.clientWidth - x.offsetWidth) / 2; } } else $('biomes').scrollLeft = garde;
   if (!table) { if (reg.equipe && !equipePossible(reg.n)) reg.n = Math.max(4, Math.min(8, reg.n + reg.n % 2)); $('nb').textContent = reg.n + ' joueurs'; $('moins').disabled = reg.n <= (reg.equipe ? 4 : 2); $('duo').setAttribute('aria-pressed', !!reg.equipe); $('equipe').innerHTML = parEquipe(reg.n, reg.equipe, j => `<button data-j="${j}" style="--c:${JOUEURS[j].c}" aria-label="Modifier ${sur(nomDe(j))}"><img src="${S.apercu(j)}" alt=""><span>${sur(nomDe(j))}</span><small>${reg.joueurs[j].humain ? 'joue' : 'auto'}</small></button>`); }
   $('solo').setAttribute('aria-pressed', !reg.ligne && !plusieurs()); $('ensemble').setAttribute('aria-pressed', !reg.ligne && plusieurs()); $('distance').setAttribute('aria-pressed', !!reg.ligne); $('distance').hidden = !disponible;
   document.querySelectorAll('#choix .local').forEach(x => x.classList.toggle('cache', !!reg.ligne)); $('porte').hidden = !reg.ligne || table; $('salon').hidden = !(reg.ligne && table); if (reg.ligne) table ? peindreSalon() : peindrePorte();
@@ -230,7 +231,7 @@ async function animer(j, c, posees, bloc, main, la, graine = total) {
       const { de: a, cible: b } = c; if (reg.suivre) S.suivre(a.j, a.b, c.vers, 500); S.effet('echange', a.j, a.b, c.vers); S.effet('echange', b.j, b.b, c.retour); jouerSon('echange'); dernierPion[a.j] = a.b; dernierPion[b.j] = b.b; await Promise.all([S.vol(a.j, a.b, c.vers, 900, 3), S.vol(b.j, b.b, c.retour, 900, 1.5)]); S.effet('pose', a.j, a.b, c.vers); S.effet('pose', b.j, b.b, c.retour); jouerSon('pose');
     } else for (const { q, b, n, chemin, prise: p } of c.parts) {
       const but = chemin.at(-1), fort = p && dramatique(), ms = main ? 150 : 105, tic = (fin, x) => { if (la() && !fin) { jouerSon('pas'); S.effet('pas', q, b, x); } }; if (reg.suivre && !fort) S.suivre(q, b, but, 500); dernierPion[q] = b;
-      if (fort) { if (chemin.length > 1 && c.type !== 'sort') { await S.sauts(q, b, chemin.slice(0, -1), ms, (_, x) => tic(false, x)); if (!la()) return false; } cinema(true); jouerSon('ralenti'); await S.plonger(q, b, but); if (!la()) return false; S.lenteur(.26); }
+      if (fort) { if (chemin.length > 1 && c.type !== 'sort') { await S.sauts(q, b, chemin.slice(0, -1), ms, (_, x) => tic(false, x)); if (!la()) return false; } cinema(true); jouerSon('ralenti'); await S.plonger(q, b, but, p); if (!la()) return false; S.lenteur(.26); }
       if (c.type === 'sort') { if (!p) { S.effet('sortie', q, b, 0); jouerSon('sortie'); } await S.vol(q, b, 0, fort ? 300 : 560, 2.2); }
       else await S.sauts(q, b, fort ? [but] : chemin, ms, tic);
       if (!la()) return false; etiquette(q, b, but, p ? 'Miam !' : c.type === 'sort' ? 'Sortie' : n < 0 ? '−' + -n : '+' + n);

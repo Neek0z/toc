@@ -1,20 +1,12 @@
 // Un biome = plateau, décor, lumière, couleurs d'interface et effets. Pour en ajouter un : copier un bloc, changer son contenu, l'ajouter à BIOMES.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TAU, bruit, nz, hasard, peindre, fissures, mat, ombre, teinter, deformer, tour, teinte, semer, palier, melange } from './outils.js';
+import { TAU, bruit, nz, hasard, peindre, fissures, mat, ombre, teinter, deformer, tour, teinte, semer, palier, melange, taches, REXT, RINT, EP, V3, sol, bordure, envDegrade } from './outils.js';
 import { JOUEURS } from './regles.js';
-export const REXT = 9.95, RINT = 4, EP = .62;
-const V3 = (x, y, z) => new THREE.Vector3(x, y, z), sol = (r, m, y, seg = 64) => { const o = new THREE.Mesh(new THREE.CircleGeometry(r, seg).rotateX(-Math.PI / 2), m); o.position.y = y; o.receiveShadow = true; return o; };
-// Bordure irrégulière (écorce, roche) : anneau déformé et teinté
-function bordure(r0, r1, y0, y1, jeu, coul, m, seg = 200) {
-  const P = [[r0, y0], [r0, y1 - .1], [r0 + .08, y1]]; const k = Math.max(2, Math.round((r1 - r0) / .16)); for (let i = 1; i < k; i++) P.push([r0 + .08 + (r1 - r0 - .16) * i / k, y1]); P.push([r1 - .08, y1], [r1, y1 - .12], [r1 + .04, (y0 + y1) / 2], [r1 + .1, y0]);
-  const g = tour(P, seg); deformer(g, v => { const r = Math.hypot(v.x, v.z), c = v.x / r, s = v.z / r, f = palier(r0 + .02, r1, r) , b = nz(c * 9 + 30, s * 9 + 30) - .5, d = nz(c * 26 + 60, s * 26 + v.y * 3 + 60) - .5; const q = r + (b * 1.1 + d * .8) * jeu * (r0 < 6 ? 1 - f * .8 : f); v.x = c * q; v.z = s * q; if (v.y > y0 + .05) v.y += (nz(c * 14 + 9, s * 14 + r * 3) - .5) * jeu * .8; });
-  m.side = THREE.DoubleSide; m.vertexColors = true; return ombre(new THREE.Mesh(teinter(g, coul), m));
-}
-function envDegrade(haut, milieu, bas, lampes) { // petit studio de lumière pour les reflets
-  const s = new THREE.Scene(), g = teinter(new THREE.SphereGeometry(50, 32, 24), (x, y) => y > 0 ? teinte(milieu, haut, y / 40) : teinte(milieu, bas, -y / 30)); s.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-  for (const [c, i, x, y, z, w, h] of lampes) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); } return s;
-}
+import { banquise } from './banquise.js';
+import { abysses } from './abysses.js';
+import { espace } from './espace.js';
+export { REXT, RINT, EP };
 const LAVE = ['#fff2a8', '#ffb02e', '#ff5a12', '#7a1406'], FEUILLES = ['#d9772b', '#c2461f', '#e0a52e', '#8fae3a', '#5f8f35'];
 
 // ───────────── Atelier
@@ -47,8 +39,7 @@ function volcan() {
   const roche = (u, v) => { const l = b(u * 6, v * 6) * .5 + b(u * 18, v * 18) * .3 + b(u * 120, v * 120) * .2, c = palier(0, .07, fi2(u, v)), k = (34 + l * 62) * (.8 + .2 * c), p = b(u * 400, v * 400) > .84 ? 20 : 0; return [k * 1.03 + p, k * .94 + p, k * .95 + p]; };
   const pierre = peindre(1024, 1024, roche), lueur = peindre(512, 512, (u, v) => { const w = b(u * 5 + 3, v * 5) , d = fi(u + (b(u * 30, v * 30) - .5) * .018, v + (b(u * 30 + 50, v * 30) - .5) * .018), k = palier(.045, .0, d) * palier(.52, .68, w), h = palier(.2, 0, d) * palier(.5, .72, w) * .28; return [255 * Math.min(1, k + h), 118 * k + 40 * h, 30 * k]; });
   const faces = JOUEURS.map((_, i) => { const d = [i * .37 + .23, i * .59 + .11], m = pierre.clone(), l = lueur.clone(); for (const t of [m, l]) { t.offset.set(...d); t.needsUpdate = true; } return mat('#fff', { map: m, emissiveMap: l, emissive: '#ff7a30', emissiveIntensity: 1.5, roughness: .78, envMapIntensity: .8 }); }), rocheM = mat('#fff', { roughness: .92, flatShading: true, envMapIntensity: .7 });
-  const taches = peindre(256, 256, (u, v) => { const f = (x, y, n) => { const p = (i, j) => b(x * n + i * n, y * n + j * n), a = palier(0, 1, x), c = palier(0, 1, y); return (p(0, 0) * a + p(1, 0) * (1 - a)) * c + (p(0, 1) * a + p(1, 1) * (1 - a)) * (1 - c); }; const k = f(u, v, 16), l = f(v, u, 24); return [255 * Math.min(1, Math.max(0, .5 + (k - .5) * 1.25)), 255 * Math.min(1, Math.max(0, .5 + (l - .5) * 1.25)), 0]; }, { repete: true }); taches.colorSpace = THREE.NoColorSpace;
-  const lave = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, n: { value: taches }, brume: { value: new THREE.Color('#2a0a08') }, bn: { value: 40 }, bf: { value: 90 } },
+  const lave = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, n: { value: taches() }, brume: { value: new THREE.Color('#2a0a08') }, bn: { value: 40 }, bf: { value: 90 } },
     vertexShader: 'varying vec2 p;varying float z;void main(){vec4 w=modelMatrix*vec4(position,1.);p=w.xz;vec4 m=viewMatrix*w;z=-m.z;gl_Position=projectionMatrix*m;}',
     fragmentShader: `uniform float t,bn,bf;uniform sampler2D n;uniform vec3 brume;varying vec2 p;varying float z;
       void main(){vec2 q=p*.021;float a=texture2D(n,q+vec2(t*.0021,-t*.0013)).r;vec2 d=vec2(a,texture2D(n,q*1.3-vec2(t*.0016,0.)).g)-.5;
@@ -152,4 +143,7 @@ export const BIOMES = {
   volcan: { nom: 'Volcan', mot: 'Basalte, lave et dragons', creer: volcan, prise: { haut: 5, roule: 1 }, ui: { nuit: '#1a0706', panneau: '#260d0aee', texte: '#ffe9d6', accent: '#ff7a2a', sur: '#240802', carte: '#2a2022', bord: '#ff8a3c', noir: '#f3e6da', rouge: '#ff6a3a', petit: '#e8cbb6' }, dos: ['#3a1410', '#ff7a2a', '#7a2412'] },
   foret: { nom: 'Forêt', mot: 'Souche, mousse et animaux', creer: foret, prise: { haut: 3.2, vrille: 2 }, ui: { nuit: '#16240f', panneau: '#1a2a12ee', texte: '#f6f3dc', accent: '#cfe05a', sur: '#1c2a0c', carte: '#f6edd2', bord: '#7d5a33', noir: '#2f2a1c', rouge: '#b5331c', petit: '#5a4a2e' }, dos: ['#33561f', '#e9e2b8', '#86a83e'] },
   atelier: { nom: 'Atelier', mot: 'Hêtre, drap et jouets en bois', creer: atelier, prise: { haut: 2.8 }, ui: { nuit: '#05222b', panneau: '#07262fee', texte: '#fbf3e2', accent: '#e9c897', sur: '#2b1a0e', carte: '#fbf8f0', bord: '#d9cbb0', noir: '#1c1d22', rouge: '#c0202a', petit: '#4a3b2e' }, dos: ['#9c2333', '#f4efe4', '#d9a0a0'] },
+  banquise: { nom: 'Banquise', mot: 'Glace, aurores et pingouins', creer: banquise, prise: { haut: 3.6, roule: 1 }, ui: { nuit: '#071a2b', panneau: '#0b2740ee', texte: '#eaf6ff', accent: '#7fe0ff', sur: '#04202f', carte: '#f4fbff', bord: '#8cc6e0', noir: '#12283a', rouge: '#d0264a', petit: '#3c5a70' }, dos: ['#1b5f86', '#eaf7ff', '#7cc4e4'] },
+  abysses: { nom: 'Abysses', mot: 'Corail, bulles et méduses', creer: abysses, prise: { haut: 3.6, vrille: 3 }, ui: { nuit: '#021a20', panneau: '#04282fee', texte: '#e6fff7', accent: '#ff9d86', sur: '#33100a', carte: '#f7f0dc', bord: '#3fa79a', noir: '#12343a', rouge: '#d8402f', petit: '#3f5f5e' }, dos: ['#0d5a5f', '#ffe9c9', '#ff8f6b'] },
+  espace: { nom: 'Espace', mot: 'Station, planètes et fusées', creer: espace, prise: { haut: 6, vrille: 1, roule: 1 }, ui: { nuit: '#07061a', panneau: '#12102eee', texte: '#eeeaff', accent: '#a98bff', sur: '#150a36', carte: '#1b1838', bord: '#8f7bff', noir: '#ece8ff', rouge: '#ff6a9a', petit: '#c5bdf0' }, dos: ['#1a1440', '#a98bff', '#4a3a9a'] },
 };

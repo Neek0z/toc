@@ -29,7 +29,7 @@ $('go').onclick = async () => {
       const r = await f('jouer', { code, jeton: J[j], seq: v.seq, i: c.i, k }); if (r.erreur) throw Error(r.erreur); v = r.vue; $('fin').textContent = `Tour ${++n}…`;
     }
     dire(`${dons} échanges entre partenaires`, dons > 0); dire(`partie complète en ${n} tours, gagnée par l'équipe de ${v.sieges[v.etat.gagnant]?.nom}`, v.statut === 'fini'); await new Promise(o => setTimeout(o, 1500)); dire(`${recus} signaux temps réel reçus`, recus > n / 2);
-    dire('le bilan de la partie est envoyé', v.etat.bilan?.cases.length === 4); if (G) { const c = (await f('groupe-voir', { groupe: G.code })).classement; dire('le classement contient la partie', c?.parties === 1 && c.joueurs.length === 2 && c.joueurs[0].victoires === 1); }
+    dire('le bilan de la partie est envoyé', v.etat.bilan?.cases.length === 4); if (G) { const c = (await f('groupe-voir', { groupe: G.code })).classement; dire('le classement contient la partie', c?.parties === 1 && c.joueurs.length === 2 && c.joueurs[0].victoires === (['Test A', 'Test B'].includes(v.sieges[v.etat.gagnant]?.nom) ? 1 : 0)); }
     durees.sort((x, y) => x - y); dire(`réponse du serveur : ${Math.round(durees[durees.length >> 1])} ms en général, ${Math.round(durees.at(-1))} ms au pire`); await f('quitter', { code, jeton: J[0] }); await f('quitter', { code, jeton: J[2] });
   } catch (x) { dire(x.message, false); }
   $('fin').textContent = rates ? `Terminé avec ${rates} problème(s).` : 'Tout fonctionne.'; $('go').disabled = false;

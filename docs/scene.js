@@ -150,7 +150,7 @@ export function creerScene(canvas) {
   const effet = (nom, j, b, p) => { if (bio.effets[nom]) bio.effets[nom](fx, place(j, b, p).setY(.12), JOUEURS[j].c); };
   async function sauts(j, b, chemin, ms, tic) {
     const m = billes[j][b], r0 = m.rotation.y; m.scale.setScalar(trou * TAILLE); pieux[j].visible = dernier.j[j].billes.some(p => p === 0 || p === L);
-    for (const p of chemin) { const d = m.position.clone(), f = place(j, b, p), h = trou * (1.6 + d.distanceTo(f) * .5), cap = Math.atan2(f.x - d.x, f.z - d.z); await jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * h; m.rotation.y = cap; m.rotation.x = Math.sin(t * Math.PI) * .22; }, t => t); tic?.(p === chemin.at(-1), p); }
+    for (const p of chemin) { const d = m.position.clone(), f = place(j, b, p), h = trou * (1.6 + d.distanceTo(f) * .5), cap = cinema ? cinema.face : Math.atan2(f.x - d.x, f.z - d.z); await jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * h; m.rotation.y = cap; m.rotation.x = Math.sin(t * Math.PI) * .22; }, t => t); tic?.(p === chemin.at(-1), p); }
     m.rotation.set(0, r0, 0);
   }
   function vol(j, b, p, ms, haut = 2.2, o = {}) {
@@ -185,7 +185,7 @@ export function creerScene(canvas) {
   let marges = { h: 60, b: 200, d: 0 }, dessus = false, libre = false, accueil = false, w = 1, hh = 1;
   const pose = (d, el) => new THREE.Vector3(0, Math.sin(el) * d, Math.cos(el) * d);
   function cadrer(ms = 600) {
-    libre = false; cinema = null; lenteur = 1; const dispo = hh - marges.h - marges.b, large = w - marges.d, el = accueil ? .66 : dessus ? 1.54 : large < dispo * 1.05 ? 1 : .8, cible = new THREE.Vector3(), test = new THREE.PerspectiveCamera(cam.fov, w / hh, 1, 200), R = accueil ? 10.1 : 10.5; let d = 15, bas = 0;
+    libre = false; if (cinema) { deface(cinema); cinema = null; } lenteur = 1; const dispo = hh - marges.h - marges.b, large = w - marges.d, el = accueil ? .66 : dessus ? 1.54 : large < dispo * 1.05 ? 1 : .8, cible = new THREE.Vector3(), test = new THREE.PerspectiveCamera(cam.fov, w / hh, 1, 200), R = accueil ? 10.1 : 10.5; let d = 15, bas = 0;
     for (; d < 78; d += .5) {
       test.position.copy(pose(d, el)); test.lookAt(cible); test.updateMatrixWorld(); let y0 = 9, y1 = -9, x = 0;
       for (let i = 0; i < 24; i++) { const q = pt(R, i * TAU / 24).project(test); x = Math.max(x, Math.abs(q.x)); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
@@ -200,12 +200,14 @@ export function creerScene(canvas) {
     return new Promise(ok => { const f = t => { q.set(s0.radius + (s1.radius - s0.radius) * t, s0.phi + (s1.phi - s0.phi) * t, s0.theta + (s1.theta - s0.theta) * t); ctl.target.lerpVectors(c0, c, t); cam.position.setFromSpherical(q).add(ctl.target); cam.lookAt(ctl.target); if (t >= 1) { if (cinema) { cible = null; return; } ctl.enabled = !accueil; ctl.autoRotate = accueil && !calme; if (accueil) ctl.enabled = true; ctl.maxPolarAngle = 1.05; ctl.update(); cible = null; } }; if (ms <= 0) { f(1); sale(); return ok(); } cible = { ms, f, e: doux, ok, t: 0, reel: true }; actifs.add(cible); });
   }
   // Moment fort : la caméra plonge vers un trou, en restant au-dessus du plateau pour que le décor ne la gêne pas, puis revient
-  function plonger(j, b, p, ms = 360) {
+  const deface = x => { for (const [m, r] of x.tours || []) m.rotation.y = r; if (secteur) secteur.visible = tourJ >= 0; }; // remet les pions dans leur sens
+  function plonger(j, b, p, victime, ms = 360) {
     const deja = !!cinema; cinema ??= { ...(cible ? visee : { p: cam.position.clone(), c: ctl.target.clone() }), libre }; const c = place(j, b, p).setY(.95), D = w - marges.d < (hh - marges.h - marges.b) * .8 ? 10.5 : 8.5, t0 = Math.atan2(cam.position.x - ctl.target.x, cam.position.z - ctl.target.z); let m = null;
     for (const d of [0, .35, -.35, .7, -.7, 1.05, -1.05, 1.4, -1.4, 1.75, -1.75, 2.1, -2.1, 2.5, -2.5]) { const q = new THREE.Vector3().setFromSphericalCoords(D, 1.1, t0 + d).add(c), r = Math.hypot(q.x, q.z); if (!m || r < m.r) m = { q, r, d }; if (r < 10.3) break; }
+    deface(cinema); if (secteur) secteur.visible = false; cinema.face = Math.atan2(m.q.x - c.x, m.q.z - c.z) + .35; cinema.tours = [[j, b], [victime.j, victime.b]].map(([k, i]) => [billes[k][i], billes[k][i].rotation.y]); cinema.tours.forEach(([o], i) => { o.rotation.y = cinema.face - i * .5; }); // les pions regardent la caméra
     return viser(m.q, c, deja ? ms : ms + Math.abs(m.d) * 170);
   }
-  function remonter(ms = 480) { if (!cinema) return Promise.resolve(); const x = cinema; cinema = null; lenteur = 1; return viser(x.p, x.c, ms).then(() => { libre = x.libre; }); }
+  function remonter(ms = 480) { if (!cinema) return Promise.resolve(); const x = cinema; cinema = null; lenteur = 1; return viser(x.p, x.c, ms).then(() => { libre = x.libre; deface(x); }); }
   // Tourne la table pour mettre le joueur j devant soi ; figurines et cartes lui font face
   function tourner(j, ms = 800) {
     if (!n) return Promise.resolve();
