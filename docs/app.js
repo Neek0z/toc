@@ -87,7 +87,7 @@ function raconter(j, c, carte, posees, par, prise) {
   if (c.type === 'echange') { const { de: a, cible: b } = c; return annoncer(j, a.j === j ? dit(j, `échange sa place avec ${cEst(b.j) ? 'toi' : nomDe(b.j)}`, `échanges ta place avec ${nomDe(b.j)}`) : dit(j, `échange les pions ${cEst(a.j) ? 'à toi' : de(a.j)} et ${cEst(b.j) ? 'à toi' : de(b.j)}`.replace(/(les pions )à toi et (.*)/, 'ton pion avec celui $2').replace(/les pions (.*) et à toi/, 'ton pion avec celui $1'), `échanges les pions ${de(a.j)} et ${de(b.j)}`), true); }
   const P = c.parts, mange = prise ? ` et mange${cEst(j) ? 's' : ''} ${liste([...new Set(P.filter(a => a.prise).map(a => pionDe(a.prise.j)))])}` : '', aide = P[0].q !== j, n = P[0].n, pour = aide ? ` pour ${cEst(P[0].q) ? 'toi' : nomDe(P[0].q)}` : '';
   if (c.type === 'sort') return annoncer(j, dit(j, 'sort un pion', 'sors un pion') + pour + mange, !!prise);
-  const entre = P.some(a => a.chemin.at(-1) > e.L && a.chemin.at(-1) - a.n <= e.L), repart = P.some(a => a.n > 0 && a.chemin.indexOf(1) > 0), texte = P.length > 1 ? ['partage son 7', 'partages ton 7'].map(t => t + ' en ' + liste(P.map(a => Math.abs(a.n)))) : [n < 0 ? 'recule de ' + -n : 'avance de ' + n, n < 0 ? 'recules de ' + -n : 'avances de ' + n];
+  const entre = P.some(a => a.chemin.at(-1) > e.L && a.chemin.at(-1) - a.n <= e.L), repart = P.some(a => a.n > 0 && a.chemin.indexOf(1) > 0), texte = c.reste ? ['finit avec son 7', 'finis avec ton 7'] : P.length > 1 ? ['partage son 7', 'partages ton 7'].map(t => t + ' en ' + liste(P.map(a => Math.abs(a.n)))) : [n < 0 ? 'recule de ' + -n : 'avance de ' + n, n < 0 ? 'recules de ' + -n : 'avances de ' + n];
   annoncer(j, dit(j, ...texte) + pour + mange + (entre ? (cEst(j) ? ' et rentres au couloir' : ' et rentre au couloir') : repart ? (cEst(j) ? ' et repars pour un tour' : ' et repart pour un tour') : ''), !!prise);
 }
 function accrocher(x, j, b, p, ms, haut) { // garde une étiquette au-dessus d'un trou, même quand la caméra bouge
@@ -182,7 +182,7 @@ function guider() { // dit quoi faire et propose les bons boutons
   $('joker').hidden = true; S.montrer(cibles()); const annuler = ['Annuler', () => { const l = sel.l; if (sel.parts.length) S.placer(e); sel = { l, parts: [], pion: null, partage: sel.partage }; guider(); }];
   if (sel.l[0].type === 'echange') return dire(sel.pion ? 'Avec lequel l\'échanger ?' : 'Touche le premier pion à échanger'), boutons(sel.pion ? [annuler] : []);
   if (!sel.pion) return dire(sel.partage ? `${total7()} à partager : ${sel.parts.length ? `reste ${reste()}, ` : ''}touche un pion` : sel.l.length === 1 ? 'Touche le pion, ou la carte à nouveau' : 'Touche le pion à jouer'), boutons(sel.parts.length ? [annuler] : []);
-  const E = etapes(sel.pion).sort((a, b) => Math.abs(a.n) - Math.abs(b.n)), double = n => E.filter(a => a.n === n).length > 1, nom = a => { const suite = a.chemin.at(-1) > e.L ? 'rentrer' : 'continuer'; return sel.partage ? Math.abs(a.n) + (double(a.n) ? ' ' + suite : '') : suite[0].toUpperCase() + suite.slice(1); };
+  const E = etapes(sel.pion).sort((a, b) => Math.abs(a.n) - Math.abs(b.n)), double = n => E.filter(a => a.n === n).length > 1, nom = a => { const suite = a.chemin.at(-1) > e.L ? 'rentrer' : 'continuer'; const fin = restants().some(c => c.reste && c.parts.length === sel.parts.length + 1 && meme(c.parts.at(-1), a)); return fin ? Math.abs(a.n) + ' pour finir' : sel.partage ? Math.abs(a.n) + (double(a.n) ? ' ' + suite : '') : suite[0].toUpperCase() + suite.slice(1); };
   dire(sel.partage ? `De combien ? (reste ${reste()})` : 'Rentrer au couloir ou refaire un tour ?'); boutons([...E.map(a => [nom(a), () => prendrePart(a), true]), annuler]);
 }
 function prendrePion(k) { sel.pion = k; if (sel.l[0].type !== 'echange') { const E = etapes(k); if (E.length === 1) return prendrePart(E[0]); } jouerSon('carte'); guider(); }
@@ -280,7 +280,7 @@ async function animer(j, c, posees, bloc, main, la, graine = total) {
   return la();
 }
 
-const gagnants = () => { const g = e.gagnant, a = partenaire(e, g); return a < 0 ? (cEst(g) ? 'Tu as gagné !' : nomDe(g) + ' gagne !') : cEst(g) || cEst(a) ? `${nomDe(cEst(g) ? a : g)} et toi gagnez !` : `${nomDe(g)} et ${nomDe(a)} gagnent !`; };
+const gagnants = () => { const g = e.gagnant, a = partenaire(e, g); return a < 0 ? (cEst(g) ? 'Tu as gagné !' : nomDe(g) + ' gagne !') : cEst(g) || cEst(a) ? `${nomDe(cEst(g) ? a : g)} et toi gagnez !` : `${nomDe(g)} et ${nomDe(a)} gagnent !`; };
 // Résumé : les faits marquants arrivent un par un, sous le nom du gagnant
 function montrerFin() {
   $('rejouer').textContent = 'Rejouer';  $('gagnant').textContent = gagnants(); const g = table && L.vue.groupe, F = moments(e, nomDe, cEst); $('bilan').innerHTML = F.map((x, i) => `<li style="--c:${JOUEURS[x.j].c};--i:${i}"><img src="${S.apercu(x.j)}" alt=""><div><b>${x.titre}${x.qui ? ' : ' + sur(x.qui) : ''}</b><span>${sur(x.texte)}</span></div></li>`).join(''); $('fin-scores').hidden = !g; $('fin').hidden = false; F.forEach((_, i) => setTimeout(() => { if (!$('fin').hidden) jouerSon('carte'); }, 350 + i * 420));

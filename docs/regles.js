@@ -1,5 +1,5 @@
 // Toutes les règles modifiables sont ici. Le moteur lit ce fichier et rien d'autre.
-export const VERSION = 5; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
+export const VERSION = 6; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
 export const REGLES = {
   casesParJoueur: 16,                  // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
   billes: 4,
@@ -13,6 +13,7 @@ export const REGLES = {
   plusieursTours: true,                // devant son couloir, on peut rentrer ou repartir pour un tour
   dons: { 5: 2, 4: 1 },                // en équipe : cartes échangées avec son partenaire selon la taille de la main
   aiderPartenaire: true,               // en équipe : ses 4 pions rentrés, on joue ceux de son partenaire
+  finirAvecSept: true,                 // si une partie du 7 suffit à gagner, le reste est perdu
   valetEntreAdverses: true,            // le Valet peut aussi permuter deux pions adverses entre eux
   // Sans coup possible : bloqué par un pieu, on jette une carte par tour ; sinon on jette toute sa main
   bloqueParPieu: 'une', bloqueSansPieu: 'toutes',

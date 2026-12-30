@@ -79,6 +79,7 @@ export function choisirPouvoir(e, j) {
 // --- équipes : le partenaire est assis en face
 export const partenaire = (e, j) => e.equipe ? (j + e.n / 2) % e.n : -1;
 export const rentre = (e, j) => e.j[j].billes.every(p => p > e.L);
+const gagne = (e, j) => rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j))); // tous mes pions, et ceux de mon partenaire en équipe
 const proprio = (e, j) => e.equipe && R.aiderPartenaire && rentre(e, j) ? partenaire(e, j) : j;
 export const nbDons = e => e.evt === 'cadeau' ? 1 : R.dons[e.j[0].main.length] || 0;
 export const receveur = (e, j) => e.evt === 'cadeau' ? (j + 1) % e.n : partenaire(e, j), offrant = (e, j) => e.evt === 'cadeau' ? (j + e.n - 1) % e.n : partenaire(e, j); // qui reçoit mes cartes, qui m'en donne
@@ -127,7 +128,8 @@ function poser(e, a) {
 function partager(e, j, reste, parts, out, blocages) {
   const q = proprio(e, j), f = facteur(e);
   for (let b = 0; b < R.billes; b++) if (!parts.some(a => a.q === q && a.b === b)) for (let n = 1; n <= reste; n++) for (const t of trajets(e, q, b, n * f, parts.length ? null : blocages)) {
-    const a = { q, b, n: n * f, ...t }; if (n === reste) out.push({ type: 'avance', parts: [...parts, a] }); else partager(poser(copie(e), a), j, reste - n, [...parts, a], out);
+    const a = { q, b, n: n * f, ...t }; if (n === reste) { out.push({ type: 'avance', parts: [...parts, a] }); continue; }
+    const x = poser(copie(e), a); if (R.finirAvecSept && gagne(x, j)) out.push({ type: 'avance', parts: [...parts, a], reste: reste - n }); else partager(x, j, reste - n, [...parts, a], out);
   }
 }
 // blocages (facultatif) reçoit les pions qui empêchent un coup
@@ -164,7 +166,7 @@ function compter(e, j, posees, c) {
 // c = coup choisi, ou null pour jeter la carte i ; i = 'toutes' jette toute la main. Renvoie les cartes posées.
 export function jouer(e, j, i, c) {
   const moi = e.j[j], posees = i === 'toutes' ? moi.main.splice(0) : moi.main.splice(i, 1);
-  compter(e, j, posees, c); if (c) { bouger(e, j, c); if (rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j)))) e.gagnant = j; }
+  compter(e, j, posees, c); if (c) { bouger(e, j, c); if (gagne(e, j)) e.gagnant = j; }
   const bis = e.bis === j && e.gagnant < 0 && moi.main.length > 0; e.bis = -1; if (bis) { e.tour = j; return posees; }
   e.tour = (j + 1) % e.n;
   if (e.gagnant < 0) { if (e.j.every(x => !x.main.length)) distribuer(e); while (!e.j[e.tour].main.length) e.tour = (e.tour + 1) % e.n; }
@@ -186,6 +188,7 @@ export function choisir(e, j) { // note chaque coup et prend le meilleur
       const p = e.j[x.q].billes[x.b], q = arrivee(x), y = x.effet?.prise; if (x.effet) s += { trappe: -30, bouclier: 12 }[x.effet.t] || 0; if (y) s += y.j === ami ? -70 : 25;
       s += c.type === 'sort' ? 45 : (q - p) * .5; if (x.prise) s += x.prise.j === ami ? -70 : 25 + Math.max(0, e.j[x.prise.j].billes[x.prise.b]) * .4; if (q > e.L && p <= e.L) s += 50;
     }
+    if (c.parts && c.type === 'avance' && (c.reste || c.parts.some(x => arrivee(x) > e.L)) && gagne(c.parts.reduce(poser, copie(e)), j)) s += 1000;
     if (!m || s > m.s) m = { s, i, c };
   }));
   return m;

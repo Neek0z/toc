@@ -3,7 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 // supabase/functions/toc/regles.js
-var VERSION = 5;
+var VERSION = 6;
 var REGLES = {
   casesParJoueur: 16,
   // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
@@ -27,6 +27,8 @@ var REGLES = {
   // en équipe : cartes échangées avec son partenaire selon la taille de la main
   aiderPartenaire: true,
   // en équipe : ses 4 pions rentrés, on joue ceux de son partenaire
+  finirAvecSept: true,
+  // si une partie du 7 suffit à gagner, le reste est perdu
   valetEntreAdverses: true,
   // le Valet peut aussi permuter deux pions adverses entre eux
   // Sans coup possible : bloqué par un pieu, on jette une carte par tour ; sinon on jette toute sa main
@@ -222,6 +224,7 @@ function choisirPouvoir(e, j) {
 }
 var partenaire = (e, j) => e.equipe ? (j + e.n / 2) % e.n : -1;
 var rentre = (e, j) => e.j[j].billes.every((p) => p > e.L);
+var gagne = (e, j) => rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j)));
 var proprio = (e, j) => e.equipe && REGLES.aiderPartenaire && rentre(e, j) ? partenaire(e, j) : j;
 var nbDons = (e) => e.evt === "cadeau" ? 1 : REGLES.dons[e.j[0].main.length] || 0;
 var offrant = (e, j) => e.evt === "cadeau" ? (j + e.n - 1) % e.n : partenaire(e, j);
@@ -298,8 +301,13 @@ function partager(e, j, reste, parts, out, blocages) {
   const q = proprio(e, j), f = facteur(e);
   for (let b = 0; b < REGLES.billes; b++) if (!parts.some((a) => a.q === q && a.b === b)) for (let n = 1; n <= reste; n++) for (const t of trajets(e, q, b, n * f, parts.length ? null : blocages)) {
     const a = { q, b, n: n * f, ...t };
-    if (n === reste) out.push({ type: "avance", parts: [...parts, a] });
-    else partager(poser(copie(e), a), j, reste - n, [...parts, a], out);
+    if (n === reste) {
+      out.push({ type: "avance", parts: [...parts, a] });
+      continue;
+    }
+    const x = poser(copie(e), a);
+    if (REGLES.finirAvecSept && gagne(x, j)) out.push({ type: "avance", parts: [...parts, a], reste: reste - n });
+    else partager(x, j, reste - n, [...parts, a], out);
   }
 }
 function coups(e, j, carte, blocages) {
@@ -367,7 +375,7 @@ function jouer(e, j, i, c) {
   compter(e, j, posees, c);
   if (c) {
     bouger(e, j, c);
-    if (rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j)))) e.gagnant = j;
+    if (gagne(e, j)) e.gagnant = j;
   }
   const bis = e.bis === j && e.gagnant < 0 && moi.main.length > 0;
   e.bis = -1;
@@ -402,6 +410,7 @@ function choisir(e, j) {
       if (x.prise) s += x.prise.j === ami ? -70 : 25 + Math.max(0, e.j[x.prise.j].billes[x.prise.b]) * 0.4;
       if (q > e.L && p <= e.L) s += 50;
     }
+    if (c.parts && c.type === "avance" && (c.reste || c.parts.some((x) => arrivee(x) > e.L)) && gagne(c.parts.reduce(poser, copie(e)), j)) s += 1e3;
     if (!m || s > m.s) m = { s, i, c };
   }));
   return m;
@@ -423,14 +432,14 @@ function choisirDon(e, j) {
 // supabase/functions/toc/classement.js
 var memeNom = (t) => String(t).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 function resultat(e, qui) {
-  const b = e.bilan, ami = (j) => e.equipe ? (j + e.n / 2) % e.n : -1, gagne = (j) => j === e.gagnant || j === ami(e.gagnant), L = [];
+  const b = e.bilan, ami = (j) => e.equipe ? (j + e.n / 2) % e.n : -1, gagne2 = (j) => j === e.gagnant || j === ami(e.gagnant), L = [];
   qui.forEach((nom, j) => {
     if (!nom) return;
     const victimes = {};
     qui.forEach((v, k) => {
       if (v && k !== j && b.prises[j][k]) victimes[v] = b.prises[j][k];
     });
-    L.push({ nom, gagne: gagne(j), manges: b.prises[j].reduce((a, x) => a + x, 0), subis: b.prises.reduce((a, l) => a + l[j], 0), cases: b.cases[j], victimes, ami: qui[ami(j)] || null });
+    L.push({ nom, gagne: gagne2(j), manges: b.prises[j].reduce((a, x) => a + x, 0), subis: b.prises.reduce((a, l) => a + l[j], 0), cases: b.cases[j], victimes, ami: qui[ami(j)] || null });
   });
   return L;
 }
