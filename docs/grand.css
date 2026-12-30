@@ -50,7 +50,7 @@
 @media (min-width:540px) and (min-aspect-ratio:1/1) and (max-height:560px){
   :root{--pan:calc(clamp(300px,45vw,400px) + env(safe-area-inset-right))}
   #titre{padding:10px 0 0 max(16px,env(safe-area-inset-left))}#titre h1{font-size:46px}#titre p{display:none}#edition{left:max(16px,env(safe-area-inset-left));bottom:12px;gap:10px}
-  #choix{padding:12px calc(14px + env(safe-area-inset-right)) 12px 14px;gap:8px;border-radius:24px 0 0 24px}#choix>.local.vitesse{display:none}#choix .gros,#choix .creux{height:46px}#biomes{margin:0 -14px;padding:0 14px}#biomes button{height:42px}#equipe,#attables{margin:0 -14px;padding:0 14px}#equipe img,#attables img{width:40px;height:40px}#choix .bloc{gap:8px}#choix .champ{height:46px}#choix .pion{width:46px;height:46px}#choix .pion img{width:42px;height:42px}
+  #choix{padding:12px calc(14px + env(safe-area-inset-right)) 12px 14px;gap:8px;border-radius:24px 0 0 24px}#choix>.local.vitesse{display:none}#choix .gros,#choix .creux{height:46px}#biomes{margin:0 -14px;padding:0 14px}#biomes{min-height:42px}#biomes button{height:42px}#equipe,#attables{margin:0 -14px;padding:0 14px}#equipe img,#attables img{width:40px;height:40px}#choix .bloc{gap:8px}#choix .champ{height:46px}#choix .pion{width:46px;height:46px}#choix .pion img{width:42px;height:42px}
   #partie{--k:.84;gap:5px;padding:8px calc(10px + env(safe-area-inset-right)) 0 10px;border-radius:24px 0 0 24px}
   #partie header{gap:6px}#partie .rond{width:40px;height:40px}#compter,#reagir{top:8px;left:calc(100vw - var(--pan) + 56px)}#reagir{left:calc(100vw - var(--pan) + 102px)}
   #donne{position:fixed;top:10px;left:calc(100vw - var(--pan) + 148px);right:calc(56px + env(safe-area-inset-right));height:36px;padding:0 10px;font-size:13px;gap:6px}#donne .trait{width:16px;height:16px}#donne p{gap:5px}
@@ -67,4 +67,4 @@
 @media (min-width:540px) and (max-width:760px) and (min-aspect-ratio:1/1) and (max-height:560px){#donne span{display:none}}
 @media (min-width:540px) and (min-aspect-ratio:1/1) and (max-height:385px){#partie footer:has(#options:not([hidden])) #fil{visibility:hidden}}
 @media (min-width:540px) and (min-aspect-ratio:1/1) and (max-height:345px){#partie{--k:.74}#main{height:112px}}
-@media (min-width:540px) and (min-aspect-ratio:1/1) and (max-height:375px){#choix,#choix .bloc{gap:6px}#choix{padding-top:8px;padding-bottom:8px}#choix .lien{min-height:38px}#choix .seg button{height:36px}#choix .gros,#choix .creux,#choix .champ{height:42px}#equipe img,#attables img{width:36px;height:36px}}
+@media (min-width:540px) and (min-aspect-ratio:1/1) and (max-height:375px){#choix,#choix .bloc{gap:6px}#choix:has(#salon:not([hidden])) #biomes{display:none}#choix{padding-top:8px;padding-bottom:8px}#choix .lien{min-height:38px}#choix .seg button{height:36px}#choix .gros,#choix .creux,#choix .champ{height:42px}#equipe img,#attables img{width:36px;height:36px}}
