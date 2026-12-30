@@ -12,7 +12,7 @@ import { moments } from './bilan.js';
 import * as amis from './amis.js';
 import { dessin, nomPiege } from './fou.js';
 import { ETAPES, RETENIR, FAUSSES, depart, coupAdverse } from './guide.js';
-import { large, SOURIS, PETIT, MOTS, geste, PEUT_TOURNER, tourner } from './ecran.js';
+import { large, SOURIS, PETIT, MOTS, geste, PEUT_PIVOTER, orienter } from './ecran.js';
 import { reveiller, jouerSon, activer, choisirAmbiance } from './sons.js';
 const $ = i => document.getElementById(i), attente = ms => new Promise(r => setTimeout(r, ms));
 $('version').textContent = 'Version ' + EDITION; $('ensemble').textContent = MOTS.ensemble; $('humain').textContent = MOTS.ici; $('passe-mot').textContent = MOTS.passe;
@@ -23,7 +23,7 @@ document.addEventListener('visibilitychange', verifierVersion); addEventListener
 const VITESSES = [['Lente', 2, '×½'], ['Normale', 1, '×1'], ['Rapide', .5, '×2'], ['Éclair', .16, '×6']];
 const lire = (k, d) => { try { return JSON.parse(localStorage.getItem('toc-' + k)) ?? d; } catch { return d; } }, garder = (k, v) => { try { localStorage.setItem('toc-' + k, JSON.stringify(v)); } catch {} };
 const premiere = lire('reglages', null) === null && !lire('guide', false); // personne n'a encore joué sur ce téléphone
-const reg = { equipe: false, biome: 'volcan', n: 4, vitesse: 1, son: true, suivre: false, dessus: false, ralenti: true, rotation: true, ...lire('reglages', {}) }; reg.fou = { actif: false, ...FOU_DEPART, ...reg.fou }; const fouChoisi = () => reg.fou.actif ? fouPropre(reg.fou) : null; if (!BIOMES[reg.biome]) reg.biome = 'volcan'; if (!(reg.n >= 2 && reg.n <= 8)) reg.n = 4; if (!VITESSES[reg.vitesse]) reg.vitesse = 1;
+const reg = { equipe: false, biome: 'volcan', n: 4, vitesse: 1, son: true, suivre: false, dessus: false, ralenti: true, sens: 'auto', ...lire('reglages', {}) }; reg.fou = { actif: false, ...FOU_DEPART, ...reg.fou }; const fouChoisi = () => reg.fou.actif ? fouPropre(reg.fou) : null; if (!BIOMES[reg.biome]) reg.biome = 'volcan'; if (!(reg.n >= 2 && reg.n <= 8)) reg.n = 4; if (!VITESSES[reg.vitesse]) reg.vitesse = 1;
 const PRENOMS = ['Toi', 'Jean', 'Paul', 'Léa', 'Zoé', 'Hugo', 'Nina', 'Max'];
 reg.joueurs = PRENOMS.map((nom, i) => ({ nom, formes: {}, humain: i === 0, ...(reg.joueurs?.[i] || {}) }));
 const sur = t => String(t).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`), brut = j => reg.joueurs[j].nom || PRENOMS[j], forme = j => formeValide(reg.biome, reg.joueurs[j].formes[reg.biome], j);
@@ -142,7 +142,11 @@ addEventListener('keydown', ev => {
   else if (/^c$/i.test(k) && !guide) outil(!regle); else if (/^v$/i.test(k)) $('dessus').click();
 });
 const reposer = () => { if (!resoudre || !sel) return; if (sel.parts.length) S.placer(e); sel = null; choix = -1; boutons(); S.montrer([]); afficher(); dire('À toi : choisis une carte'); };
-$('rotation').hidden = !PEUT_TOURNER || !PETIT; const peindreRotation = () => { $('rotation').setAttribute('aria-pressed', reg.rotation); tourner(reg.rotation || !PETIT); }; $('rotation').onclick = () => { reg.rotation = !reg.rotation; noter(); peindreRotation(); }; peindreRotation();
+$('sens').hidden = $('pivoter').hidden = !PEUT_PIVOTER; const couche = () => innerWidth > innerHeight;
+const peindreSens = () => { $('sens').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === reg.sens)); $('pivoter').setAttribute('aria-label', couche() ? 'Passer à la verticale' : "Passer à l'horizontale"); };
+async function choisirSens(s) { const avant = reg.sens; reg.sens = s; peindreSens(); $('sens-souci').hidden = true; const x = await orienter(s, true); if (x && s === 'landscape') { reg.sens = avant; peindreSens(); $('sens-souci').textContent = `Ton téléphone refuse de tourner (${x}).`; $('sens-souci').hidden = false; if (!enJeu) souci($('sens-souci').textContent); } else if (!enJeu) souci(''); noter(); }
+$('sens').onclick = ev => { const b = ev.target.closest('button'); if (b) choisirSens(b.dataset.s); }; $('pivoter').onclick = () => choisirSens(couche() ? 'portrait' : 'landscape'); addEventListener('resize', peindreSens); peindreSens();
+if (PEUT_PIVOTER || matchMedia('(display-mode:standalone)').matches) { const remettre = () => { if (!document.hidden) orienter(PETIT ? reg.sens : 'auto'); }; remettre(); document.addEventListener('visibilitychange', remettre); }
 $('clavier').hidden = !SOURIS || PETIT; $('plein').hidden = PETIT || !document.fullscreenEnabled || matchMedia('(display-mode:standalone)').matches;
 $('plein').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }; document.addEventListener('fullscreenchange', () => $('plein').setAttribute('aria-pressed', !!document.fullscreenElement));
 

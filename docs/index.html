@@ -36,7 +36,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 <style>
 #accueil{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;align-items:center}
 #accueil>*{pointer-events:auto;width:100%;max-width:520px}
-#titre{position:relative}#edition{position:absolute;top:calc(8px + env(safe-area-inset-top));right:20px;display:grid;justify-items:end;gap:3px;font-size:14px;font-weight:600}#apprendre{pointer-events:auto;height:44px;padding:0 16px;border-radius:22px;background:var(--panneau);box-shadow:inset 0 0 0 2px var(--accent);font-size:15px;font-weight:700}#maj:not([hidden])~#apprendre{display:none}#version{text-shadow:0 1px 6px var(--nuit)}#maj{pointer-events:auto;height:44px;padding:0 16px;border-radius:22px;background:var(--accent);color:var(--sur);font-size:15px;font-weight:700;box-shadow:0 2px 10px #0006}#maj[hidden]{display:none}
+#titre{position:relative}#edition{position:absolute;top:calc(8px + env(safe-area-inset-top));right:20px;display:grid;justify-items:end;gap:3px;font-size:14px;font-weight:600}#apprendre{pointer-events:auto;height:44px;padding:0 16px;border-radius:22px;background:var(--panneau);box-shadow:inset 0 0 0 2px var(--accent);font-size:15px;font-weight:700}#maj:not([hidden])~#coin #apprendre{display:none}#coin{display:flex;gap:8px;pointer-events:auto}#pivoter{width:44px;height:44px;border-radius:50%;background:var(--panneau);box-shadow:inset 0 0 0 2px var(--accent);display:grid;place-items:center}#pivoter svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#sens-souci{margin:0;font-weight:600}#version{text-shadow:0 1px 6px var(--nuit)}#maj{pointer-events:auto;height:44px;padding:0 16px;border-radius:22px;background:var(--accent);color:var(--sur);font-size:15px;font-weight:700;box-shadow:0 2px 10px #0006}#maj[hidden]{display:none}
 #titre{padding:calc(18px + env(safe-area-inset-top)) 20px 0;pointer-events:none!important}#titre p{margin:4px 0 0;font-size:17px;font-weight:600;text-shadow:0 1px 6px var(--nuit)}#titre h1{color:var(--accent)}
 #choix{padding:16px 20px calc(18px + env(safe-area-inset-bottom));background:var(--panneau);border-radius:26px 26px 0 0;display:grid;gap:12px}
 #biomes{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
@@ -60,7 +60,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 @media(max-height:680px){#choix{gap:9px;padding:12px 20px calc(12px + env(safe-area-inset-bottom))}#titre h1{font-size:44px}#titre p{display:none}#titre{padding-top:calc(12px + env(safe-area-inset-top))}#equipe img{width:42px;height:42px}.gros,.creux{height:48px}}
 </style>
 <section id="accueil">
-  <div id="titre"><h1>Toc</h1><p id="mot"></p><div id="edition"><button id="maj" hidden>Mettre à jour</button><button id="apprendre">Apprendre</button><span id="version"></span></div></div>
+  <div id="titre"><h1>Toc</h1><p id="mot"></p><div id="edition"><button id="maj" hidden>Mettre à jour</button><div id="coin"><button id="pivoter" hidden><svg viewBox="0 0 24 24"><rect x="3" y="3" width="9" height="14" rx="2"/><path d="M15 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H9M15 4a5 5 0 0 1 5 5M17.500 7.500L20 9.500l2-2.500"/></svg></button><button id="apprendre">Apprendre</button></div><span id="version"></span></div></div>
   <div id="choix">
     <div id="biomes" role="group" aria-label="Biome"></div>
     <div class="seg" id="mode" role="group" aria-label="Façon de jouer"><button id="solo">Solo</button><button id="ensemble"></button><button id="distance">En ligne</button></div>
@@ -177,7 +177,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
   <button class="option" id="suivre" aria-pressed="false">Suivre l'action de près</button>
   <button class="option" id="ralenti" aria-pressed="true">Ralenti quand un pion est mangé</button>
   <button class="option" id="son" aria-pressed="true">Son</button>
-  <button class="option" id="rotation" aria-pressed="true" hidden>Tourner avec le téléphone</button>
+  <div class="seg" id="sens" role="group" aria-label="Sens de l'écran" hidden><button data-s="auto">Auto</button><button data-s="portrait">Vertical</button><button data-s="landscape">Horizontal</button></div><p id="sens-souci" role="alert" hidden></p>
   <button class="option" id="plein" aria-pressed="false" hidden>Plein écran</button>
   <p id="clavier" hidden><kbd>1</kbd> à <kbd>5</kbd> choisir une carte, <kbd>Entrée</kbd> la jouer s'il n'y a qu'un coup possible, <kbd>Échap</kbd> annuler, <kbd>C</kbd> compter, <kbd>V</kbd> vue de dessus. Molette pour zoomer, double clic pour recentrer.</p>
   <button class="creux" id="voir">Historique de la partie</button>
