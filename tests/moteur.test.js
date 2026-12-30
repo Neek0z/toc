@@ -38,3 +38,11 @@ const finie = eq => { const e = nv(4, false, eq); let k = 0; while (e.gagnant < 
 const P = Array.from({ length: 30 }, (_, i) => { const e = finie(i % 2 === 0); V(e.bilan.cases.every(x => x > 0), 'cases'); return { joueurs: resultat(e, ['Nico', 'Léa', i % 3 ? 'LEA' && 'Paul' : 'paul', null]) }; }), K = classement(P);
 V(K.parties === 30 && K.joueurs.length === 3, 'trois personnes, Paul et paul confondus'); V(K.joueurs[0].victoires >= K.joueurs[1].victoires, 'ordre'); V(K.joueurs.every(x => x.parties === 30), 'parties'); V(K.duo && memeNom(K.duo.a + K.duo.b) === 'nicopaul', 'seul duo de deux personnes'); V(K.duel.n >= K.joueurs[0].victime.n, 'duel');
 V(P.every(p => p.joueurs.every(x => Object.values(x.victimes).reduce((a, b) => a + b, 0) <= x.manges)), 'victimes'); console.log('classement OK', JSON.stringify(K.joueurs[0]));
+// Partie guidée : chaque étape doit être jouable telle qu'elle est écrite
+const { ETAPES, depart, coupAdverse } = await import('../docs/guide.js'), { analyser: an, bouger: bo, jouer: jj, occupant: oc, globale: gl } = await import('../docs/moteur.js'); { const e = depart(), dit = [], N = j => ['', 'Jean', 'Paul', 'Léa'][j];
+  for (const [i, x] of ETAPES.entries()) { const K = m => { throw new Error(`guide étape ${i} : ${m}`); }; if (x.billes) x.billes.forEach((b, j) => { e.j[j].billes = [...b]; }); if (x.main) e.j[0].main = x.main.map(c => ({ ...c }));
+    for (const a of x.adverse || []) { const c = coupAdverse(e, a); for (const p of c.parts[0].chemin) if (oc(e, gl(e, a.j, p))) K('le coup adverse passe sur un pion'); bo(e, a.j, c); }
+    e.tour = 0; if (x.texte(N).length > 185) K('texte trop long ' + x.texte(N).length); if (!x.carte) continue; const a = an(e, 0);
+    if (x.carte === 'toutes') { if (!a.aucun || a.jette !== 'toutes') K('devrait jeter toute la main'); jj(e, 0, 'toutes', null); continue; } if (a.aucun) K('aucun coup');
+    const k = e.j[0].main.findIndex(c => c.r === x.carte), bons = k < 0 ? [] : a.possibles[k].filter(x.ok); if (!bons.length) K('le bon coup est impossible ' + JSON.stringify(a.possibles[k])); dit.push(x.carte + ':' + bons.length + '/' + a.possibles.map((l, q) => e.j[0].main[q].r + l.length).join(' ')); jj(e, 0, k, bons[0]); }
+  if (e.gagnant !== 0) throw new Error('guide : la partie devrait être gagnée'); console.log('guide OK', dit.join(' | ')); }

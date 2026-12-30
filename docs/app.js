@@ -10,6 +10,7 @@ import { L, disponible, creer, rejoindre, agir, rafraichir, reprendre, quitter, 
 import { REACTIONS, estEmoji, proposees, humeur } from './reactions.js';
 import { moments } from './bilan.js';
 import * as amis from './amis.js';
+import { ETAPES, RETENIR, FAUSSES, depart, coupAdverse } from './guide.js';
 import { reveiller, jouerSon, activer, choisirAmbiance } from './sons.js';
 const $ = i => document.getElementById(i), attente = ms => new Promise(r => setTimeout(r, ms));
 $('version').textContent = 'Version ' + EDITION;
@@ -19,6 +20,7 @@ $('maj').onclick = async () => { const b = $('maj'); b.disabled = true; b.textCo
 document.addEventListener('visibilitychange', verifierVersion); addEventListener('online', verifierVersion); setInterval(verifierVersion, 300000); setTimeout(verifierVersion, 1500);
 const VITESSES = [['Lente', 2, '×½'], ['Normale', 1, '×1'], ['Rapide', .5, '×2'], ['Éclair', .16, '×6']];
 const lire = (k, d) => { try { return JSON.parse(localStorage.getItem('toc-' + k)) ?? d; } catch { return d; } }, garder = (k, v) => { try { localStorage.setItem('toc-' + k, JSON.stringify(v)); } catch {} };
+const premiere = lire('reglages', null) === null && !lire('guide', false); // personne n'a encore joué sur ce téléphone
 const reg = { equipe: false, biome: 'volcan', n: 4, vitesse: 1, son: true, suivre: false, dessus: false, ralenti: true, ...lire('reglages', {}) }; if (!BIOMES[reg.biome]) reg.biome = 'volcan'; if (!(reg.n >= 2 && reg.n <= 8)) reg.n = 4; if (!VITESSES[reg.vitesse]) reg.vitesse = 1;
 const PRENOMS = ['Toi', 'Jean', 'Paul', 'Léa', 'Zoé', 'Hugo', 'Nina', 'Max'];
 reg.joueurs = PRENOMS.map((nom, i) => ({ nom, formes: {}, humain: i === 0, ...(reg.joueurs?.[i] || {}) }));
@@ -40,7 +42,7 @@ function peindreReglages() {
   $('mot').textContent = b.mot; document.querySelector('meta[name=theme-color]')?.setAttribute('content', b.ui.nuit); $('nb').textContent = reg.n + ' joueurs'; $('moins').disabled = reg.n <= 2; $('plus').disabled = reg.n >= JOUEURS.length;
   $('biomes').innerHTML = Object.entries(BIOMES).map(([id, x]) => `<button data-b="${id}" aria-pressed="${id === reg.biome}" style="--f:${x.ui.accent};--t:${x.ui.sur}">${x.nom}</button>`).join(''); if (vuBiome !== reg.biome) { const z = $('biomes'), x = z.querySelector('[aria-pressed=true]'); z.scrollLeft = garde; if (z.clientWidth) { vuBiome = reg.biome; z.scrollLeft = x.getBoundingClientRect().left - z.getBoundingClientRect().left + z.scrollLeft - (z.clientWidth - x.offsetWidth) / 2; } } else $('biomes').scrollLeft = garde;
   if (!table) { if (reg.equipe && !equipePossible(reg.n)) reg.n = Math.max(4, Math.min(8, reg.n + reg.n % 2)); $('nb').textContent = reg.n + ' joueurs'; $('moins').disabled = reg.n <= (reg.equipe ? 4 : 2); $('duo').setAttribute('aria-pressed', !!reg.equipe); $('equipe').innerHTML = parEquipe(reg.n, reg.equipe, j => `<button data-j="${j}" style="--c:${JOUEURS[j].c}" aria-label="Modifier ${sur(nomDe(j))}"><img src="${S.apercu(j)}" alt=""><span>${sur(nomDe(j))}</span><small>${reg.joueurs[j].humain ? 'joue' : 'auto'}</small></button>`); }
-  $('solo').setAttribute('aria-pressed', !reg.ligne && !plusieurs()); $('ensemble').setAttribute('aria-pressed', !reg.ligne && plusieurs()); $('distance').setAttribute('aria-pressed', !!reg.ligne); $('distance').hidden = !disponible;
+  $('solo').setAttribute('aria-pressed', !reg.ligne && !plusieurs()); $('ensemble').setAttribute('aria-pressed', !reg.ligne && plusieurs()); $('distance').setAttribute('aria-pressed', !!reg.ligne); $('distance').hidden = !disponible; $('apprendre').hidden = table;
   document.querySelectorAll('#choix .local').forEach(x => x.classList.toggle('cache', !!reg.ligne)); $('porte').hidden = !reg.ligne || table; $('salon').hidden = !(reg.ligne && table); if (reg.ligne) table ? peindreSalon() : peindrePorte();
   document.querySelectorAll('.vitesse').forEach(z => { z.innerHTML = VITESSES.map((v, i) => `<button data-v="${i}" aria-pressed="${i === reg.vitesse}">${v[0]}</button>`).join(''); });
   $('allure').textContent = VITESSES[reg.vitesse][2]; for (const k of ['son', 'suivre', 'dessus', 'ralenti']) $(k).setAttribute('aria-pressed', reg[k]);
@@ -115,13 +117,13 @@ function ecran(jeu) { outil(false); palette(false); cinema(false); enJeu = jeu; 
 let veille = null; async function veiller(v) { try { if (v && !veille) { veille = await navigator.wakeLock?.request('screen'); veille?.addEventListener('release', () => { veille = null; }); } else if (!v) { await veille?.release(); veille = null; } } catch { veille = null; } } // l'écran reste allumé pendant la partie
 document.addEventListener('visibilitychange', () => { if (!document.hidden && enJeu) veiller(true); });
 const vitrine = () => { const n = table ? L.vue.n : reg.n, d = nouvelle(n, !table); S.habiller(habits()); S.construire(n); S.placer(d); };
-function accueil() { partie++; resoudre = don = sel = null; enJeu = false; S.tour(-1); S.mains([], -1); monTour(false); oublierAttentes(); table = !!reg.ligne && L.vue?.statut === 'salon'; $('aide').hidden = true; S.vitesse(VITESSES[reg.vitesse][1]); S.tourner(0, 0); S.montrer([]); S.vider(); vitrine(); $('reprendre').hidden = !(e && !e.ligne && e.gagnant < 0); peindreReglages(); ecran(false); S.cadrer(700); }
+function accueil() { partie++; finGuide(); resoudre = don = sel = null; enJeu = false; S.tour(-1); S.mains([], -1); monTour(false); oublierAttentes(); table = !!reg.ligne && L.vue?.statut === 'salon'; $('aide').hidden = true; S.vitesse(VITESSES[reg.vitesse][1]); S.tourner(0, 0); S.montrer([]); S.vider(); vitrine(); $('reprendre').hidden = !(e && !e.ligne && e.gagnant < 0); peindreReglages(); ecran(false); S.cadrer(700); }
 const nombre = n => { reg.n = n; if (!reg.joueurs.slice(0, n).some(x => x.humain)) reg.joueurs[0].humain = true; noter(); peindreReglages(); vitrine(); S.cadrer(0); };
 $('moins').onclick = () => nombre(reg.n - (reg.equipe ? 2 : 1)); $('plus').onclick = () => nombre(reg.n + (reg.equipe ? 2 : 1)); $('duo').onclick = () => { reg.equipe = !reg.equipe; nombre(reg.equipe ? Math.max(4, reg.n + reg.n % 2) : reg.n); };
 const neuve = () => Object.assign(nouvelle(reg.n, REGLES.departLance, reg.equipe), { h: reg.joueurs.slice(0, reg.n).map(x => x.humain) }); $('jouer').onclick = () => lancer(neuve()); $('reprendre').onclick = () => lancer(e);
 $('ouvrir').onclick = () => { $('neuf').textContent = table ? 'Quitter la partie' : 'Recommencer'; $('menu').hidden = false; $('fermer').focus({ preventScroll: true }); }; $('fermer').onclick = () => { $('menu').hidden = true; }; $('menu').addEventListener('click', ev => { if (ev.target.id === 'menu') $('menu').hidden = true; });
 $('quitter').onclick = $('fin-accueil').onclick = accueil; const encore = () => lancer(Object.assign(nouvelle(e.n, REGLES.departLance, e.equipe), { h: e.h }));
-$('rejouer').onclick = () => { if (!table) return encore(); $('fin').hidden = true; agir('rejouer').catch(x => { $('fin').hidden = false; dire(x.message); }); };
+$('rejouer').onclick = () => { if (guide) { accueil(); return lancer(neuve()); } if (!table) return encore(); $('fin').hidden = true; agir('rejouer').catch(x => { $('fin').hidden = false; dire(x.message); }); };
 $('neuf').onclick = () => { if (!table) return encore(); if ($('neuf').textContent !== 'Vraiment ?') { $('neuf').textContent = 'Vraiment ?'; return; } quitter(); accueil(); };
 addEventListener('keydown', ev => { if (ev.key === 'Escape') { $('menu').hidden = $('journal').hidden = true; if (!$('fiche').hidden) fermerFiche(); } });
 
@@ -132,7 +134,7 @@ function afficher() {
   $('joueurs').innerHTML = e.j.map((x, j) => { const k = x.billes.filter(p => p > e.L).length; return `<li class="${(e.phase === 'echange' ? !(e.dons?.[j]) : j === e.tour) && e.gagnant < 0 ? 'actif' : ''}" aria-label="${sur(nomDe(j))} : ${k} pions arrivés">${e.n < 6 ? `<em>${sur(nomDe(j))}</em>` : ''}<span><i style="--c:${JOUEURS[j].c}"></i>${e.equipe ? `<i class="ami" style="--c:${JOUEURS[partenaire(e, j)].c}"></i>` : ''}${k}</span></li>`; }).join('');
   S.mains(e.j.map(x => x.main.length), moi); const recues = e.recu?.[moi] || [], pleine = recues.length && e.j[moi].main.length === +Object.keys(REGLES.dons).find(t => REGLES.dons[t] === recues.length);
   const m = e.j[moi]?.main || [], k = m.length, pas = Math.min(68, (Math.min(innerWidth, 470) - 118) / Math.max(1, k - 1)); $('main').className = resoudre || don ? '' : 'attend'; $('jeter').hidden = !(resoudre && an?.jette === 'toutes');
-  $('main').innerHTML = m.map((c, i) => { const d = i - (k - 1) / 2; return `<button class="carte ${c.s === 1 || c.s === 2 ? 'r' : ''} ${resoudre && an && !an.aucun && !an.possibles[i].length ? 'non' : ''} ${i === choix || don?.choix.has(i) ? 'choisie' : ''} ${pleine && recues.some(x => x.r === c.r && x.s === c.s) ? 'neuve' : ''}" data-i="${i}" style="--x:${d * pas}px;--y:${d * d * 2.4}px;--r:${d * 3.4}deg" aria-label="${c.r} de ${['pique', 'cœur', 'carreau', 'trèfle'][c.s]}, ${REGLES.cartes[c.r].aide}"><b>${c.r}</b><svg viewBox="0 0 24 24"><path d="${SUITS[c.s]}"/></svg><small>${REGLES.cartes[c.r].aide}</small></button>`; }).join('');
+  $('main').innerHTML = m.map((c, i) => { const d = i - (k - 1) / 2; return `<button class="carte ${c.s === 1 || c.s === 2 ? 'r' : ''} ${resoudre && an && !an.aucun && !an.possibles[i].length ? 'non' : ''} ${i === choix || don?.choix.has(i) ? 'choisie' : ''} ${pleine && recues.some(x => x.r === c.r && x.s === c.s) ? 'neuve' : ''} ${resoudre && guide?.carte === c.r ? 'conseil' : ''}" data-i="${i}" style="--x:${d * pas}px;--y:${d * d * 2.4}px;--r:${d * 3.4}deg" aria-label="${c.r} de ${['pique', 'cœur', 'carreau', 'trèfle'][c.s]}, ${REGLES.cartes[c.r].aide}"><b>${c.r}</b><svg viewBox="0 0 24 24"><path d="${SUITS[c.s]}"/></svg><small>${REGLES.cartes[c.r].aide}</small></button>`; }).join('');
 }
 // --- tour du joueur : carte, puis pion (deux pions pour un échange)
 function passer(j) { // on se passe le téléphone : la main reste cachée tant que la bonne personne n'a pas confirmé
@@ -141,7 +143,7 @@ function passer(j) { // on se passe le téléphone : la main reste cachée tant 
 }
 // Mon tour : le cadre s'allume à ma couleur et « À toi ! » passe à l'écran
 function monTour(oui, texte = 'À toi !') {
-  $('partie').classList.toggle('mon-tour', oui); if (!oui) return; $('partie').style.setProperty('--moi', JOUEURS[moi].c); const x = $('a-toi'), y = x.cloneNode(); y.textContent = texte; x.replaceWith(y); y.hidden = false; S.tour(moi);
+  $('partie').classList.toggle('mon-tour', oui); if (!oui) return; $('partie').style.setProperty('--moi', JOUEURS[moi].c); const x = $('a-toi'), y = x.cloneNode(); y.textContent = texte; x.replaceWith(y); y.hidden = !texte; S.tour(moi);
 }
 const boutons = (L = []) => { $('options').replaceChildren(...L.map(([t, f, plein]) => Object.assign(document.createElement('button'), { textContent: t, onclick: f, className: plein ? 'plein' : '' }))); $('options').hidden = !L.length; };
 // Équipes : choisir les cartes à donner à son partenaire. Renvoie leurs numéros, ou null si l'attente est interrompue
@@ -152,7 +154,7 @@ function finirDon(r) { const d = don; don = null; boutons(); monTour(false); d?.
 const symboles = ['♠\uFE0E', '♥\uFE0E', '♦\uFE0E', '♣\uFE0E'];
 async function montrerRecues() { if (!e.recu?.[moi]?.length) return; afficher(); jouerSon('arrivee'); dire(`${nomDe(partenaire(e, moi))} te donne ${liste(e.recu[moi].map(c => c.r + symboles[c.s]))}`); await attente(2200); }
 function attendre() {
-  return new Promise(r => { resoudre = r; choix = -1; sel = null; an = analyser(e, moi); monTour(true, plusieurs() ? nomDe(moi) + ' !' : 'À toi !'); afficher();
+  return new Promise(r => { resoudre = r; choix = -1; sel = null; an = analyser(e, moi); monTour(true, guide ? '' : plusieurs() ? nomDe(moi) + ' !' : 'À toi !'); afficher();
     dire(!an.aucun ? (plusieurs() ? `${nomDe(moi)}, choisis une carte` : 'À toi : choisis une carte') : an.jette === 'une' ? `Bloqué par ${an.par.j === moi ? 'ton pieu' : pieuDe(an.par, moi)} : jette une carte` : an.par ? `Bloqué derrière ${an.par.j === moi ? 'ton propre pion' : nomDe(an.par.j)}` : 'Aucun coup possible');
     if (an.par) { S.effet('bloque', an.par.j, an.par.b, e.j[an.par.j].billes[an.par.b]); etiquette(an.par.j, an.par.b, e.j[an.par.j].billes[an.par.b], an.par.pieu ? 'Pieu !' : 'Bloqué'); jouerSon('bloque'); } });
 }
@@ -251,7 +253,7 @@ async function animer(j, c, posees, bloc, main, la, graine = total) {
 const gagnants = () => { const g = e.gagnant, a = partenaire(e, g); return a < 0 ? (cEst(g) ? 'Tu as gagné !' : nomDe(g) + ' gagne !') : cEst(g) || cEst(a) ? `${nomDe(cEst(g) ? a : g)} et toi gagnez !` : `${nomDe(g)} et ${nomDe(a)} gagnent !`; };
 // Résumé : les faits marquants arrivent un par un, sous le nom du gagnant
 function montrerFin() {
-  $('gagnant').textContent = gagnants(); const g = table && L.vue.groupe, F = moments(e, nomDe, cEst); $('bilan').innerHTML = F.map((x, i) => `<li style="--c:${JOUEURS[x.j].c};--i:${i}"><img src="${S.apercu(x.j)}" alt=""><div><b>${x.titre}${x.qui ? ' : ' + sur(x.qui) : ''}</b><span>${sur(x.texte)}</span></div></li>`).join(''); $('fin-scores').hidden = !g; $('fin').hidden = false; F.forEach((_, i) => setTimeout(() => { if (!$('fin').hidden) jouerSon('carte'); }, 350 + i * 420));
+  $('rejouer').textContent = 'Rejouer';  $('gagnant').textContent = gagnants(); const g = table && L.vue.groupe, F = moments(e, nomDe, cEst); $('bilan').innerHTML = F.map((x, i) => `<li style="--c:${JOUEURS[x.j].c};--i:${i}"><img src="${S.apercu(x.j)}" alt=""><div><b>${x.titre}${x.qui ? ' : ' + sur(x.qui) : ''}</b><span>${sur(x.texte)}</span></div></li>`).join(''); $('fin-scores').hidden = !g; $('fin').hidden = false; F.forEach((_, i) => setTimeout(() => { if (!$('fin').hidden) jouerSon('carte'); }, 350 + i * 420));
 }
 $('fin-scores').onclick = () => amis.ouvrir(L.vue?.groupe?.code);
 // Équipes, à chaque nouvelle main : chacun choisit ses cartes à donner, puis tout s'échange d'un coup
@@ -275,6 +277,26 @@ async function lancer(etat) {
   if (!la()) return; garder('partie', null); an = null; S.tour(-1); afficher(); S.cadrer(); S.victoire(); jouerSon('victoire'); dire('Partie terminée'); $('rejouer').hidden = false; $('suite').hidden = true; await attente(2600); if (la()) montrerFin();
 }
 
+// --- partie guidée : mêmes règles et mêmes gestes, mais des cartes et des adversaires écrits d'avance (guide.js)
+let guide = null;
+function finGuide() { if (!guide) return; reg.vitesse = guide.vitesse; reg.suivre = guide.suivre; e = guide.e; guide = null; $('partie').classList.remove('guide'); $('coach').hidden = true; S.vitesse(VITESSES[reg.vitesse][1]); }
+const conseiller = (i, texte, suite) => { $('coach-texte').textContent = texte; $('coach-suite').hidden = !suite; $('coach-suite').onclick = suite; $('coach-points').style.setProperty('--fait', i / ETAPES.length); $('coach-texte').classList.remove('neuf'); void $('coach-texte').offsetWidth; $('coach-texte').classList.add('neuf'); };
+async function apprendre() {
+  finGuide(); const id = ++partie, la = () => id === partie; garder('guide', true); guide = { vitesse: reg.vitesse, suivre: reg.suivre, e, carte: null }; reg.vitesse = 1; reg.suivre = false; table = false; resoudre = null; moi = 0; vus = []; total = 0; journal.length = 0; dernierPion.length = 0; e = depart();
+  $('partie').classList.add('guide'); $('coach').hidden = false; conseiller(0, ETAPES[0].texte(nomDe)); S.vitesse(1); S.habiller(habits()); S.montrer([]); S.vider(); S.construire(e.n); S.tourner(0, 0); S.placer(e); S.pioche(.8); ecran(true); afficher(); dire(''); S.cadrer(900); await attente(1000);
+  for (const [i, x] of ETAPES.entries()) {
+    if (!la()) return; e.tour = 0; for (const j of [1, 2, 3]) e.j[j].main = FAUSSES(); an = null; S.tour(-1);
+    if (x.billes) { x.billes.forEach((b, j) => { e.j[j].billes = [...b]; }); S.placer(e); S.vider(); } if (x.main) e.j[0].main = x.main.map(c => ({ ...c })); afficher();
+    for (const a of x.adverse || []) { conseiller(i, x.regarde(nomDe)); dire(''); S.tour(a.j); await attente(900); if (!la()) return; const c = coupAdverse(e, a); if (!await animer(a.j, c, [a.carte], null, false, la)) return; bouger(e, a.j, c); S.placer(e); await attente(350); if (!la()) return; }
+    if (!x.carte) { dire(''); S.montrer((x.montre || []).map(p => ({ j: 0, b: 0, p }))); await new Promise(ok => conseiller(i, x.texte(nomDe), () => { jouerSon('carte'); ok(); })); if (!la()) return; S.montrer([]); continue; }
+    guide.carte = x.carte; let texte = x.texte(nomDe), r;
+    for (;;) { conseiller(i, texte); r = await attendre(); if (!la()) return; if (x.carte === 'toutes' || (r.c && e.j[0].main[r.i].r === x.carte && x.ok(r.c))) break; jouerSon('bloque'); texte = (x.sinon || x.texte)(nomDe); }
+    guide.carte = null; const bloc = r.c ? null : analyser(e, 0).par, posees = jouer(e, 0, r.i, r.c); e.tour = 0; afficher(); if (!await animer(0, r.c, posees, bloc, true, la)) return; S.placer(e); await attente(300);
+  }
+  if (!la()) return; an = null; S.tour(-1); afficher(); conseiller(ETAPES.length, 'Et voilà, tes 4 pions sont rangés !'); S.cadrer(); S.victoire(); jouerSon('victoire'); dire(''); await attente(2600); if (!la()) return;
+  $('gagnant').textContent = 'Tu sais jouer !'; $('bilan').innerHTML = RETENIR.map(([t, d], i) => `<li class="astuce" style="--c:${JOUEURS[0].c};--i:${i}"><div><b>${t}</b><span>${d}</span></div></li>`).join(''); $('fin-scores').hidden = $('suite').hidden = true; $('rejouer').hidden = false; $('rejouer').textContent = 'Jouer'; $('fin').hidden = false;
+}
+$('apprendre').onclick = $('bienvenue-oui').onclick = () => { $('bienvenue').hidden = true; if (table) return; apprendre(); }; $('bienvenue-non').onclick = () => { $('bienvenue').hidden = true; garder('guide', true); }; $('coach-fermer').onclick = accueil;
 // --- en ligne : porte d'entrée, salon, partie
 const souci = t => { $('souci').textContent = t; $('souci').hidden = !t; if (!enJeu) mesurer(); }, profil = () => ({ nom: brut(0), formes: reg.joueurs[0].formes }), hote = () => L.vue.moi === L.vue.hote;
 function quitterTable() { table = false; fermer(); L.vue = null; souci(''); vitrine(); }
@@ -350,7 +372,7 @@ async function demarrer(d) {
   const sauve = d?.e?.ligne ? null : d?.e || lire('partie', null); if (sauve?.v === 3 && sauve.gagnant < 0 && sauve.j?.length === sauve.n && sauve.L === sauve.n * REGLES.casesParJoueur) e = sauve;
   const lien = disponible && new URLSearchParams(location.search).get('p')?.toUpperCase(); if (lien && /^[A-Z]{5}$/.test(lien)) { reg.ligne = true; $('code').value = lien; history.replaceState(null, '', location.pathname); } const invite = disponible && new URLSearchParams(location.search).get('g')?.toUpperCase(); if (invite && /^[A-Z]{6}$/.test(invite)) { reg.ligne = true; history.replaceState(null, '', location.pathname); } if (!disponible) reg.ligne = false;
   S.habiller(habits()); S.choisirBiome(reg.biome); S.vitesse(VITESSES[reg.vitesse][1]); S.vue(reg.dessus); activer(reg.son); choisirAmbiance(reg.biome); peindreReglages(); addEventListener('resize', mesurer);
-  if (d?.enJeu && e && !e.ligne) lancer(e); else accueil(); if (reg.ligne && L.session && (!lien || lien === L.session.code)) retrouver(true); await attente(80); $('voile').classList.add('clair'); if (invite && reg.ligne) amis.ouvrir(invite);
+  if (d?.enJeu && e && !e.ligne) lancer(e); else accueil(); if (reg.ligne && L.session && (!lien || lien === L.session.code)) retrouver(true); await attente(80); $('voile').classList.add('clair'); if (invite && reg.ligne) amis.ouvrir(invite); else if (premiere && !lien && !enJeu) $('bienvenue').hidden = false;
 }
 if ('serviceWorker' in navigator && document.querySelector('link[rel=manifest]')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 window.claude?.hot?.snapshot?.(() => ({ e, enJeu }));
