@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { JOUEURS, REGLES } from './regles.js';
+import { auTrone } from './moteur.js';
 import { TAU, toile } from './outils.js';
 import { BIOMES, REXT, RINT, EP } from './biomes.js';
 import { creerEffets } from './effets.js';
@@ -109,7 +110,7 @@ export function creerScene(canvas) {
     arc(RINT + .14, REXT - .16, .006, .24); arc(REXT - .3, REXT + .02, .05, 1); arc(RINT + .1, RINT + .28, .05, 1); groupe.add(secteur); tour(tourJ); mains();
     repere.scale.setScalar(trou); if (dernier?.n === n) placer(dernier); piegesG = null; pieges(piegesL.every(x => x.g < L) ? piegesL : []); ombres();
   }
-  let dernier = null; const trone = p => dernier.evt !== 'fragile' && (p === 0 || p === dernier.L); // pion à couronner
+  let dernier = null; const trone = p => dernier.evt !== 'fragile' && auTrone(dernier, p); // pion à couronner
   const abriter = (j, b, v) => { const m = billes[j][b]; if (v && !m.userData.abri) { const x = m.userData.abri = new THREE.Mesh(bulleGeo, bulles[j]); x.scale.set(1.9, 2.7, 1.9); x.position.y = 1.8; x.renderOrder = 4; m.add(x); } if (m.userData.abri) m.userData.abri.visible = v; };
   const placer = e => { dernier = e; e.j.forEach((x, j) => { x.billes.forEach((p, b) => { const pieu = trone(p); abriter(j, b, !!x.abris?.[b] && e.evt !== 'fragile'); billes[j][b].position.copy(place(j, b, p)); if (pieu) billes[j][b].position.y = HP * trou * TAILLE; billes[j][b].scale.setScalar(trou * TAILLE * (pieu ? 1.36 : 1)); }); pieux[j].visible = x.billes.some(trone); }); ombres(); };
 

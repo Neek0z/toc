@@ -3,7 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 // supabase/functions/toc/regles.js
-var VERSION = 6;
+var VERSION = 7;
 var REGLES = {
   casesParJoueur: 16,
   // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
@@ -27,6 +27,10 @@ var REGLES = {
   // en équipe : cartes échangées avec son partenaire selon la taille de la main
   aiderPartenaire: true,
   // en équipe : ses 4 pions rentrés, on joue ceux de son partenaire
+  pieuEnRevenant: false,
+  // un pion est un pieu quand il sort, pas quand il revient sur son trou de départ
+  rentrerEnReculant: true,
+  // en reculant jusqu'à son trou de départ, on peut continuer dans son couloir
   finirAvecSept: true,
   // si une partie du 7 suffit à gagner, le reste est perdu
   valetEntreAdverses: true,
@@ -53,7 +57,7 @@ var REGLES = {
 };
 var FOU = {
   evenements: {
-    arriere: { nom: "Marche arrière", texte: "Toutes les cartes reculent, sauf le 4 qui avance." },
+    arriere: { nom: "Marche arrière", texte: "Toutes les cartes reculent, sauf le 4 qui avance. On rentre au couloir à reculons." },
     table: { nom: "Cartes sur table", texte: "Tout le monde voit les cartes de tout le monde." },
     fragile: { nom: "Pieux fragiles", texte: "Plus personne n'est à l'abri : les pieux et les boucliers se mangent." },
     saute: { nom: "Saute-mouton", texte: "On peut passer par-dessus les pions, sauf les pieux." },
@@ -245,9 +249,10 @@ function donner(e, j, cartes) {
 }
 var globale = (e, j, p) => (j * C + p) % e.L;
 var relative = (e, j, g) => (g - j * C + e.L) % e.L || e.L;
+var auTrone = (e, p) => p === 0 || REGLES.pieuEnRevenant && p === e.L;
 var estPieu = (e, j, b) => {
   const p = e.j[j].billes[b];
-  return e.evt !== "fragile" && (p === 0 || p === e.L || !!e.j[j].abris?.[b]);
+  return e.evt !== "fragile" && (auTrone(e, p) || !!e.j[j].abris?.[b]);
 };
 function occupant(e, g) {
   for (let j = 0; j < e.n; j++) for (let b = 0; b < REGLES.billes; b++) {
@@ -259,7 +264,7 @@ function occupant(e, g) {
 function trajets(e, q, b, cases, blocages) {
   const L = e.L, moi = e.j[q].billes, sens = Math.sign(cases), n = Math.abs(cases), out = [];
   if (moi[b] < 0 || sens < 0 && moi[b] > L) return out;
-  const suivants = (p) => sens < 0 ? [p - 1 < 1 ? p - 1 + L : p - 1] : p === L ? REGLES.plusieursTours ? [L + 1, 1] : [L + 1] : [p + 1];
+  const suivants = (p) => p > L ? [p + 1] : sens < 0 ? [p - 1 < 1 ? p - 1 + L : p - 1, ...p === L && REGLES.rentrerEnReculant ? [L + 1] : []] : p === L ? REGLES.plusieursTours ? [L + 1, 1] : [L + 1] : [p + 1];
   (function aller(p, k, chemin) {
     for (const s of suivants(p)) {
       let prise = null;

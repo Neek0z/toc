@@ -1,5 +1,5 @@
 // Toutes les règles modifiables sont ici. Le moteur lit ce fichier et rien d'autre.
-export const VERSION = 6; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
+export const VERSION = 7; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
 export const REGLES = {
   casesParJoueur: 16,                  // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
   billes: 4,
@@ -13,6 +13,8 @@ export const REGLES = {
   plusieursTours: true,                // devant son couloir, on peut rentrer ou repartir pour un tour
   dons: { 5: 2, 4: 1 },                // en équipe : cartes échangées avec son partenaire selon la taille de la main
   aiderPartenaire: true,               // en équipe : ses 4 pions rentrés, on joue ceux de son partenaire
+  pieuEnRevenant: false,               // un pion est un pieu quand il sort, pas quand il revient sur son trou de départ
+  rentrerEnReculant: true,             // en reculant jusqu'à son trou de départ, on peut continuer dans son couloir
   finirAvecSept: true,                 // si une partie du 7 suffit à gagner, le reste est perdu
   valetEntreAdverses: true,            // le Valet peut aussi permuter deux pions adverses entre eux
   // Sans coup possible : bloqué par un pieu, on jette une carte par tour ; sinon on jette toute sa main
@@ -29,7 +31,7 @@ export const REGLES = {
 // Mode « Toc fou » : tout se règle à la création de la partie. Les textes servent aussi à l'écran.
 export const FOU = {
   evenements: {
-    arriere: { nom: 'Marche arrière', texte: 'Toutes les cartes reculent, sauf le 4 qui avance.' },
+    arriere: { nom: 'Marche arrière', texte: 'Toutes les cartes reculent, sauf le 4 qui avance. On rentre au couloir à reculons.' },
     table: { nom: 'Cartes sur table', texte: 'Tout le monde voit les cartes de tout le monde.' },
     fragile: { nom: 'Pieux fragiles', texte: "Plus personne n'est à l'abri : les pieux et les boucliers se mangent." },
     saute: { nom: 'Saute-mouton', texte: 'On peut passer par-dessus les pions, sauf les pieux.' },

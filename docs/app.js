@@ -2,7 +2,7 @@
 import { JOUEURS, REGLES, FOU, FOU_DEPART } from './regles.js';
 import { EDITION } from './version.js';
 import { nouvelleVersion, mettreAJour } from './maj.js';
-import { nouvelle, analyser, jouer, choisir, choisirDon, donner, nbDons, bouger, partenaire, equipePossible, nbDonnes, fouPropre, facteur, receveur, offrant, pouvoirs, pouvoir, choisirPouvoir } from './moteur.js';
+import { nouvelle, analyser, jouer, choisir, choisirDon, donner, nbDons, bouger, partenaire, equipePossible, nbDonnes, fouPropre, facteur, portee, receveur, offrant, pouvoirs, pouvoir, choisirPouvoir } from './moteur.js';
 import { BIOMES } from './biomes.js';
 import { creerScene, SUITS } from './scene.js';
 import { PIONS, formeValide } from './pions.js';
@@ -89,7 +89,7 @@ function raconter(j, c, carte, posees, par, prise) {
   if (c.type === 'echange') { const { de: a, cible: b } = c; return annoncer(j, a.j === j ? dit(j, `échange sa place avec ${cEst(b.j) ? 'toi' : nomDe(b.j)}`, `échanges ta place avec ${nomDe(b.j)}`) : dit(j, `échange les pions ${cEst(a.j) ? 'à toi' : de(a.j)} et ${cEst(b.j) ? 'à toi' : de(b.j)}`.replace(/(les pions )à toi et (.*)/, 'ton pion avec celui $2').replace(/les pions (.*) et à toi/, 'ton pion avec celui $1'), `échanges les pions ${de(a.j)} et ${de(b.j)}`), true); }
   const P = c.parts, mange = prise ? ` et mange${cEst(j) ? 's' : ''} ${liste([...new Set(P.filter(a => a.prise).map(a => pionDe(a.prise.j)))])}` : '', aide = P[0].q !== j, n = P[0].n, pour = aide ? ` pour ${cEst(P[0].q) ? 'toi' : nomDe(P[0].q)}` : '';
   if (c.type === 'sort') return annoncer(j, dit(j, 'sort un pion', 'sors un pion') + pour + mange, !!prise);
-  const entre = P.some(a => a.chemin.at(-1) > e.L && a.chemin.at(-1) - a.n <= e.L), repart = P.some(a => a.n > 0 && a.chemin.indexOf(1) > 0), texte = c.reste ? ['finit avec son 7', 'finis avec ton 7'] : P.length > 1 ? ['partage son 7', 'partages ton 7'].map(t => t + ' en ' + liste(P.map(a => Math.abs(a.n)))) : [n < 0 ? 'recule de ' + -n : 'avance de ' + n, n < 0 ? 'recules de ' + -n : 'avances de ' + n];
+  const entre = P.some(a => a.chemin.at(-1) > e.L && a.chemin[0] <= e.L + 1), repart = P.some(a => a.n > 0 && a.chemin.indexOf(1) > 0), texte = c.reste ? ['finit avec son 7', 'finis avec ton 7'] : P.length > 1 ? ['partage son 7', 'partages ton 7'].map(t => t + ' en ' + liste(P.map(a => Math.abs(a.n)))) : [n < 0 ? 'recule de ' + -n : 'avance de ' + n, n < 0 ? 'recules de ' + -n : 'avances de ' + n];
   annoncer(j, dit(j, ...texte) + pour + mange + (entre ? (cEst(j) ? ' et rentres au couloir' : ' et rentre au couloir') : repart ? (cEst(j) ? ' et repars pour un tour' : ' et repart pour un tour') : ''), !!prise);
 }
 function accrocher(x, j, b, p, ms, haut) { // garde une étiquette au-dessus d'un trou, même quand la caméra bouge
@@ -196,8 +196,8 @@ function guider() { // dit quoi faire et propose les bons boutons
   $('joker').hidden = true; S.montrer(cibles()); const annuler = ['Annuler', () => { const l = sel.l; if (sel.parts.length) S.placer(e); sel = { l, parts: [], pion: null, partage: sel.partage }; guider(); }];
   if (sel.l[0].type === 'echange') return dire(sel.pion ? 'Avec lequel l\'échanger ?' : 'Touche le premier pion à échanger'), boutons(sel.pion ? [annuler] : []);
   if (!sel.pion) return dire(sel.partage ? `${total7()} à partager : ${sel.parts.length ? `reste ${reste()}, ` : ''}touche un pion` : sel.l.length === 1 ? 'Touche le pion, ou la carte à nouveau' : 'Touche le pion à jouer'), boutons(sel.parts.length ? [annuler] : []);
-  const E = etapes(sel.pion).sort((a, b) => Math.abs(a.n) - Math.abs(b.n)), double = n => E.filter(a => a.n === n).length > 1, nom = a => { const suite = a.chemin.at(-1) > e.L ? 'rentrer' : 'continuer'; const fin = restants().some(c => c.reste && c.parts.length === sel.parts.length + 1 && meme(c.parts.at(-1), a)); return fin ? Math.abs(a.n) + ' pour finir' : sel.partage ? Math.abs(a.n) + (double(a.n) ? ' ' + suite : '') : suite[0].toUpperCase() + suite.slice(1); };
-  dire(sel.partage ? `De combien ? (reste ${reste()})` : 'Rentrer au couloir ou refaire un tour ?'); boutons([...E.map(a => [nom(a), () => prendrePart(a), true]), annuler]);
+  const E = etapes(sel.pion).sort((a, b) => Math.abs(a.n) - Math.abs(b.n)), double = n => E.filter(a => a.n === n).length > 1, nom = a => { const suite = a.chemin.at(-1) > e.L ? 'rentrer' : a.n < 0 ? 'reculer' : 'continuer'; const fin = restants().some(c => c.reste && c.parts.length === sel.parts.length + 1 && meme(c.parts.at(-1), a)); return fin ? Math.abs(a.n) + ' pour finir' : sel.partage ? Math.abs(a.n) + (double(a.n) ? ' ' + suite : '') : suite[0].toUpperCase() + suite.slice(1); };
+  dire(sel.partage ? `De combien ? (reste ${reste()})` : E[0].n < 0 ? 'Rentrer au couloir ou continuer à reculer ?' : 'Rentrer au couloir ou refaire un tour ?'); boutons([...E.map(a => [nom(a), () => prendrePart(a), true]), annuler]);
 }
 function prendrePion(k) { sel.pion = k; if (sel.l[0].type !== 'echange') { const E = etapes(k); if (E.length === 1) return prendrePart(E[0]); } jouerSon('carte'); guider(); }
 function prendrePart(a) {
@@ -228,19 +228,22 @@ $('main').addEventListener('click', ev => {
 // --- outil pour compter, utilisable même quand ce n'est pas son tour
 let regle = null; const nbL = () => e.L, valeurs = [...new Map(Object.entries(REGLES.cartes).filter(([, d]) => d.avance > 0).map(([k, d]) => [d.avance, { A: 'un As', D: 'une Dame', R: 'un Roi' }[k] || 'un ' + k])).entries()];
 const combien = n => { const une = valeurs.find(([v]) => v === n); if (une) return une[1]; for (const [a, x] of valeurs) for (const [b, y] of valeurs) if (a + b === n && a >= b) return a === b ? x.replace(/^une? /, 'deux ') : `${x} et ${y}`; return `au moins ${Math.ceil(n / 13)} cartes`; };
-function outil(oui) { regle = oui ? { d: null } : null; $('compter').setAttribute('aria-pressed', !!oui); $('mesure').hidden = !oui; $('partie').classList.toggle('mesurant', !!oui); $('nouveau-depart').hidden = true; if (oui) $('mesure-texte').textContent = geste('Touche un trou pour compter à partir de là'); S.compter(null); }
+function outil(oui) { regle = oui ? { d: null } : null; $('compter').setAttribute('aria-pressed', !!oui); $('mesure').hidden = !oui; $('partie').classList.toggle('mesurant', !!oui); $('nouveau-depart').hidden = true; if (oui) $('mesure-texte').textContent = geste(facteur(e) < 0 ? 'Marche arrière : touche un trou pour compter à reculons' : 'Touche un trou pour compter à partir de là'); S.compter(null); }
+// La règle suit l'événement de la main : elle compte à reculons en marche arrière, et de deux en deux en double dose
 function mesurerTrou(id) {
-  const N = nbL(), devant = i => ({ id: (regle.d + i) % N, t: String(i) });
-  if (regle.d === null || id === regle.d) { // départ : les numéros des cartes devant, et le recul du 4
-    regle.d = id; const M = id < N ? Array.from({ length: 13 }, (_, i) => devant(i + 1)) : Array.from({ length: 3 - (id - N) % 4 }, (_, i) => ({ id: id + i + 1, t: String(i + 1) })); if (id < N) M.push({ id: (id - 4 + N) % N, t: '−4' });
-    S.compter(id, M); $('mesure-texte').textContent = geste('Touche un autre trou'); $('nouveau-depart').hidden = false; return;
+  const N = nbL(), f = facteur(e), sens = Math.sign(f), pas = Math.abs(f), quatre = portee(e, '4'), signe = v => (v > 0 ? '+' : '−') + Math.abs(v), va = (d, k) => ((d + k) % N + N) % N, dit = t => { $('mesure-texte').textContent = geste(t); };
+  if (regle.d === null || id === regle.d) { // départ : les numéros des cartes, et le 4 qui va dans l'autre sens
+    regle.d = id; $('nouveau-depart').hidden = false; const range = id >= N;
+    const M = !range ? Array.from({ length: 13 }, (_, i) => ({ id: va(id, sens * (i + 1) * pas), t: String((i + 1) * pas) })) : sens < 0 ? [] : Array.from({ length: 3 - (id - N) % 4 }, (_, i) => ({ id: id + i + 1, t: String(i + 1) })).filter(x => x.t % pas === 0); if (!range && !M.some(x => x.id === va(id, quatre))) M.push({ id: va(id, quatre), t: signe(quatre) });
+    S.compter(id, M); return dit(sens > 0 ? 'Touche un autre trou' : range ? 'En marche arrière, un pion rangé ne bouge pas' : 'Marche arrière : touche un autre trou');
   }
-  let n = -1; const d = regle.d, entree = j => j * REGLES.casesParJoueur; // vers un couloir : on passe par l'entrée de ce joueur
-  if (id < N) n = d < N ? (id - d + N) % N : -1; else { const j = Math.floor((id - N) / 4), k = (id - N) % 4 + 1; n = d < N ? ((entree(j) - d + N) % N) + k : Math.floor((d - N) / 4) === j ? id - d : -1; }
-  if (n <= 0) { $('mesure-texte').textContent = 'On ne peut pas aller d\'un couloir à cet endroit'; return; }
-  const piste = id < N ? n : d < N ? n - ((id - N) % 4 + 1) : 0, chemin = [...Array.from({ length: piste }, (_, i) => (d + i + 1) % N)], pris = new Set(e.j.flatMap((x, j) => x.billes.filter(p => p >= 0 && p <= N).map(p => (entree(j) + p) % N))), bloque = chemin.filter(x => x !== id && pris.has(x)).length;
-  const M = chemin.slice(0, 40).filter(x => x !== id).map((x, i) => ({ id: x, t: String(i + 1) })); M.push({ id, t: String(n), fort: true }); S.compter(d, M);
-  const std = facteur(e) === 1; $('mesure-texte').textContent = std && id < N && d < N && N - n === 4 ? '4 cases en arrière : un 4' : `${n} case${n > 1 ? 's' : ''}${std ? ' : ' + combien(n) : ''}${bloque ? `. ${bloque} pion${bloque > 1 ? 's' : ''} sur le chemin` : ''}`;
+  const d = regle.d, j = Math.floor((id - N) / 4), k = id < N ? 0 : (id - N) % 4 + 1, entree = j * REGLES.casesParJoueur; // vers un couloir : on passe par l'entrée de ce joueur
+  const distance = s => { if (d >= N) return s > 0 && id >= N && Math.floor((d - N) / 4) === j ? id - d : -1; if (id < N) return va(0, s * (id - d)); const x = va(0, s * (entree - d)); return (x || (e.j[j].billes.includes(0) ? N : 0)) + k; }; // un pion qui vient de sortir doit d'abord faire le tour
+  const n = distance(sens), auQuatre = d < N && distance(-sens) === Math.abs(quatre), m = auQuatre ? Math.abs(quatre) : n, s = auQuatre ? -sens : sens;
+  if (m <= 0) return dit(d >= N && sens < 0 ? 'En marche arrière, un pion rangé ne bouge pas' : 'On ne peut pas aller d\'un couloir à cet endroit');
+  const dedans = d < N ? k : m, chemin = [...Array.from({ length: m - dedans }, (_, i) => va(d, s * (i + 1))), ...Array.from({ length: dedans }, (_, i) => id - dedans + 1 + i)], pris = new Set(e.j.flatMap((x, a) => x.billes.filter(p => p >= 0).map(p => p > N ? N + a * 4 + p - N - 1 : (a * REGLES.casesParJoueur + p) % N))), bloque = chemin.filter(x => x !== id && x !== d && pris.has(x)).length;
+  const M = chemin.slice(0, -1).slice(0, 40).map((x, i) => ({ id: x, t: String(i + 1) })).filter(x => x.id < N || d >= N); M.push({ id, t: String(m), fort: true }); S.compter(d, M);
+  dit(`${m} case${m > 1 ? 's' : ''}${s < 0 ? ' en arrière' : sens < 0 ? ' en avant' : ''} : ${auQuatre ? 'un 4' : m % pas ? 'impossible en double dose' : combien(m / pas)}${bloque ? `. ${bloque} pion${bloque > 1 ? 's' : ''} sur le chemin` : ''}`);
 }
 $('compter').onclick = () => outil(!regle); $('fin-mesure').onclick = () => outil(false); $('nouveau-depart').onclick = () => outil(true);
 let appui = null;
@@ -271,7 +274,7 @@ async function animerPiege(j, q, b, de, f, la, graine) {
 }
 // L'événement de la main, annoncé en grand ; un appui le ferme
 async function annoncerEvenement(la) {
-  if (!e.evt) return la(); const x = FOU.evenements[e.evt], z = $('evenement'); z.innerHTML = `<div>${dessin(e.evt)}<h2>${x.nom}</h2><p>${x.texte}</p></div>`; z.hidden = false; jouerSon('evenement'); annoncer(-1, `Événement : ${x.nom}`, true); await Promise.race([new Promise(ok => { z.onclick = ok; }), attente(3400)]); z.hidden = true; return la();
+  if (regle) outil(true); if (!e.evt) return la(); const x = FOU.evenements[e.evt], z = $('evenement'); z.innerHTML = `<div>${dessin(e.evt)}<h2>${x.nom}</h2><p>${x.texte}</p></div>`; z.hidden = false; jouerSon('evenement'); annoncer(-1, `Événement : ${x.nom}`, true); await Promise.race([new Promise(ok => { z.onclick = ok; }), attente(3400)]); z.hidden = true; return la();
 }
 // Montre un coup déjà joué : message, cartes, déplacement, effets. Renvoie false si la partie a été quittée entre-temps
 async function animer(j, c, posees, bloc, main, la, graine = total) {

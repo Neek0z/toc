@@ -95,15 +95,16 @@ export function donner(e, j, cartes) {
 // --- plateau
 export const globale = (e, j, p) => (j * C + p) % e.L;
 const relative = (e, j, g) => ((g - j * C + e.L) % e.L) || e.L;
-export const estPieu = (e, j, b) => { const p = e.j[j].billes[b]; return e.evt !== 'fragile' && (p === 0 || p === e.L || !!e.j[j].abris?.[b]); };
+export const auTrone = (e, p) => p === 0 || (R.pieuEnRevenant && p === e.L); // 0 = vient de sortir ; L = revenu sur son trou de départ
+export const estPieu = (e, j, b) => { const p = e.j[j].billes[b]; return e.evt !== 'fragile' && (auTrone(e, p) || !!e.j[j].abris?.[b]); };
 export function occupant(e, g) {
   for (let j = 0; j < e.n; j++) for (let b = 0; b < R.billes; b++) { const p = e.j[j].billes[b]; if (p >= 0 && p <= e.L && globale(e, j, p) === g) return { j, b }; }
   return null;
 }
-// Tous les trajets d'un pion pour un nombre de cases (négatif = recule). Devant son couloir, il y en a parfois deux : rentrer ou repartir.
+// Tous les trajets d'un pion pour un nombre de cases (négatif = recule). Devant son couloir, il y en a parfois deux : rentrer ou continuer, en avançant comme en reculant.
 function trajets(e, q, b, cases, blocages) {
   const L = e.L, moi = e.j[q].billes, sens = Math.sign(cases), n = Math.abs(cases), out = []; if (moi[b] < 0 || (sens < 0 && moi[b] > L)) return out;
-  const suivants = p => sens < 0 ? [p - 1 < 1 ? p - 1 + L : p - 1] : p === L ? (R.plusieursTours ? [L + 1, 1] : [L + 1]) : [p + 1];
+  const suivants = p => p > L ? [p + 1] : sens < 0 ? [p - 1 < 1 ? p - 1 + L : p - 1, ...(p === L && R.rentrerEnReculant ? [L + 1] : [])] : p === L ? (R.plusieursTours ? [L + 1, 1] : [L + 1]) : [p + 1];
   (function aller(p, k, chemin) {
     for (const s of suivants(p)) {
       let prise = null;
