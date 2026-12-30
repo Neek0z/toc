@@ -32,3 +32,9 @@ e = S([[L4 + 1, L4 + 2, L4 + 3, L4 + 4], null, [4, -1, -1, -1]], [c('5')], true)
 e = S([[L4, L4 + 2, L4 + 3, L4 + 4], null, [L4 + 1, L4 + 2, L4 + 3, L4 + 4]], [c('A')], true); m = coups(e, 0, c('A')).find(x => fin(x) === L4 + 1); jouer(e, 0, 0, m); A(e.gagnant === 0, 'equipe gagnante quand les 8 pions sont rentres');
 console.log('cas precis OK');
 const { EDITION } = await import('../docs/version.js'), { VERSION } = await import('../docs/regles.js'); if (EDITION.split('.')[0] !== String(VERSION)) throw new Error('EDITION doit commencer par VERSION'); console.log('version OK');
+// Classement d'un groupe
+const { resultat, classement, memeNom } = await import('../supabase/functions/toc/classement.js'), { nouvelle: nv, choisir: ch, choisirDon: cd, donner: dn, jouer: jo } = await import('../docs/moteur.js'), V = (c, m) => { if (!c) throw new Error('classement : ' + m); };
+const finie = eq => { const e = nv(4, false, eq); let k = 0; while (e.gagnant < 0 && k++ < 4000) { if (e.phase) { for (let j = 0; j < 4; j++) if (!e.dons[j]) dn(e, j, cd(e, j)); continue; } const j = e.tour, r = ch(e, j); jo(e, j, r.i, r.c); } return e; };
+const P = Array.from({ length: 30 }, (_, i) => { const e = finie(i % 2 === 0); V(e.bilan.cases.every(x => x > 0), 'cases'); return { joueurs: resultat(e, ['Nico', 'Léa', i % 3 ? 'LEA' && 'Paul' : 'paul', null]) }; }), K = classement(P);
+V(K.parties === 30 && K.joueurs.length === 3, 'trois personnes, Paul et paul confondus'); V(K.joueurs[0].victoires >= K.joueurs[1].victoires, 'ordre'); V(K.joueurs.every(x => x.parties === 30), 'parties'); V(K.duo && memeNom(K.duo.a + K.duo.b) === 'nicopaul', 'seul duo de deux personnes'); V(K.duel.n >= K.joueurs[0].victime.n, 'duel');
+V(P.every(p => p.joueurs.every(x => Object.values(x.victimes).reduce((a, b) => a + b, 0) <= x.manges)), 'victimes'); console.log('classement OK', JSON.stringify(K.joueurs[0]));

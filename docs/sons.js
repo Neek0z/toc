@@ -14,7 +14,8 @@ const S = {
   volcan: { pas: () => pierre(.32), pose: () => pierre(.7, .8), carte: () => souffle(1800, .1, .22, { f2: 600 }), sortie: () => { souffle(300, .7, .7, { f2: 2200, q: .8, att: .1 }); note(80, .6, .5, { f2: 190 }); }, prise: () => { note(95, 1.3, 1, { f2: 32 }); souffle(1400, 1.5, .9, { f2: 90, q: .5, type: 'lowpass' }); pierre(.9, .6); }, echange: () => { souffle(400, .7, .5, { f2: 1800, q: 1.5, att: .2 }); note(140, .7, .25, { f2: 280 }); }, arrivee: () => { arpege([294, 440, 587, 880], .13, .7, { pas: .09 }); souffle(3000, .5, .14, { q: 4 }); }, bloque: () => { pierre(.8, .45); note(70, .3, .6); }, victoire: () => { S.volcan.prise(); arpege([294, 370, 440, 587, 740, 880], .17, .9, { pas: .15 }); } },
   foret: { pas: () => mou(.34), pose: () => mou(.75, .85), carte: () => souffle(3200, .13, .18, { f2: 1300 }), sortie: () => { note(420, .22, .3, { f2: 940, k: 1 }); souffle(2600, .4, .18, { f2: 5000 }); }, prise: () => { souffle(700, 1.1, .75, { f2: 3400, q: .9, att: .25 }); mou(1, .6); souffle(5200, .8, .2, { a: .25, q: 2 }); }, echange: () => { souffle(900, .8, .3, { f2: 3000, q: 2, att: .25 }); arpege([660, 880, 990], .07, .4, { type: 'sine' }); }, arrivee: () => arpege([659, 784, 988, 1319], .11, .7, { type: 'sine', pas: .09 }), bloque: () => { mou(.8, .5); mou(.6, .45); }, victoire: () => arpege([523, 659, 784, 988, 1319, 1568], .15, .9, { type: 'sine', pas: .15 }) },
 };
-export const jouerSon = n => { if (pret()) S[biome][n]?.(); };
+const COMMUN = { ralenti: () => { souffle(1500, .75, .3, { f2: 180, q: 1.2, att: .12 }); note(170, .8, .3, { f2: 62, att: .1, k: 1 }); }, bulle: () => { note(520, .1, .22, { f2: 900, k: 1 }); note(880, .09, .14, { a: .06, f2: 1200, k: 1 }); } };
+export const jouerSon = n => { if (pret()) (S[biome][n] || COMMUN[n])?.(); };
 export function activer(v) { actif = v; ambiancer(); }
 export function choisirAmbiance(b) { biome = b; ambiancer(); }
 function ambiancer() {

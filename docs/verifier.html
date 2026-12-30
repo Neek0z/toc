@@ -13,11 +13,13 @@ const f = async (action, d = {}) => { const t = performance.now(), r = await fet
 $('go').onclick = async () => {
   $('go').disabled = true; $('l').textContent = ''; rates = 0; durees.length = 0;
   try {
-    const a = await f('creer', { nom: 'Test A', n: 4 }); if (!a.jeton) throw Error(a.erreur || 'création impossible'); const code = a.vue.code; dire('création de la partie ' + code);
-    let recus = 0; const s = supabase.createClient(U, K, { auth: { persistSession: false } }), pret = await new Promise(ok => { s.channel('toc-' + code).on('broadcast', { event: 'maj' }, () => { recus++; }).subscribe(x => { if (x === 'SUBSCRIBED') ok(true); if (x === 'CHANNEL_ERROR' || x === 'TIMED_OUT') ok(false); }); setTimeout(() => ok(false), 12000); }); dire('connexion au temps réel', pret);
+    const G = new URLSearchParams(location.search).has('groupe') ? (await f('groupe-creer', { nom: 'Vérification' })).groupe : null; if (G) dire('création du groupe ' + G.code);
+    const a = await f('creer', { nom: 'Test A', n: 4, groupe: G?.code }); if (!a.jeton) throw Error(a.erreur || 'création impossible'); const code = a.vue.code; dire('création de la partie ' + code);
+    let recus = 0, reac = null; const s = supabase.createClient(U, K, { auth: { persistSession: false } }), pret = await new Promise(ok => { s.channel('toc-' + code).on('broadcast', { event: 'maj' }, () => { recus++; }).on('broadcast', { event: 'reac' }, ({ payload }) => { reac = payload; }).subscribe(x => { if (x === 'SUBSCRIBED') ok(true); if (x === 'CHANNEL_ERROR' || x === 'TIMED_OUT') ok(false); }); setTimeout(() => ok(false), 12000); }); dire('connexion au temps réel', pret);
     const b = await f('rejoindre', { nom: 'Test B', code }); dire('le deuxième joueur rejoint avec le code', b.vue?.moi === 1); const J = { 0: a.jeton, 2: b.jeton };
     dire('mode équipe et choix du partenaire', (await f('format', { code, jeton: a.jeton, equipe: true })).vue?.equipe && (await f('place', { code, jeton: b.jeton, k: 2 })).vue?.moi === 2);
     const t = await fetch(U + '/rest/v1/toc_parties?select=*', { headers: { apikey: K } }); dire('les parties sont illisibles directement (' + t.status + ')', t.status >= 400);
+    await f('reagir', { code, jeton: b.jeton, r: 5 }); await new Promise(o => setTimeout(o, 1500)); dire('une réaction arrive chez les autres', reac?.j === 2 && reac.r === 5);
     let v = (await f('demarrer', { code, jeton: J[0] })).vue; dire('la partie démarre par l\'échange de cartes', v?.etat?.phase === 'echange'); dire('la main des autres reste cachée', v.etat.j.every(x => !('main' in x)));
     const voir = async j => (await f('etat', { code, jeton: J[j] })).vue, local = v => ({ ...v.etat, j: v.etat.j.map((x, k) => ({ billes: x.billes, main: k === v.moi ? v.etat.main : Array(x.cartes).fill({ r: '2', s: 0 }) })) }); let n = 0, dons = 0;
     while (v.statut === 'jeu' && n < 500) {
@@ -27,6 +29,7 @@ $('go').onclick = async () => {
       const r = await f('jouer', { code, jeton: J[j], seq: v.seq, i: c.i, k }); if (r.erreur) throw Error(r.erreur); v = r.vue; $('fin').textContent = `Tour ${++n}…`;
     }
     dire(`${dons} échanges entre partenaires`, dons > 0); dire(`partie complète en ${n} tours, gagnée par l'équipe de ${v.sieges[v.etat.gagnant]?.nom}`, v.statut === 'fini'); await new Promise(o => setTimeout(o, 1500)); dire(`${recus} signaux temps réel reçus`, recus > n / 2);
+    dire('le bilan de la partie est envoyé', v.etat.bilan?.cases.length === 4); if (G) { const c = (await f('groupe-voir', { groupe: G.code })).classement; dire('le classement contient la partie', c?.parties === 1 && c.joueurs.length === 2 && c.joueurs[0].victoires === 1); }
     durees.sort((x, y) => x - y); dire(`réponse du serveur : ${Math.round(durees[durees.length >> 1])} ms en général, ${Math.round(durees.at(-1))} ms au pire`); await f('quitter', { code, jeton: J[0] }); await f('quitter', { code, jeton: J[2] });
   } catch (x) { dire(x.message, false); }
   $('fin').textContent = rates ? `Terminé avec ${rates} problème(s).` : 'Tout fonctionne.'; $('go').disabled = false;

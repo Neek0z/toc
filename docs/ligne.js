@@ -5,7 +5,7 @@ import { mettreAJour } from './maj.js';
 export const disponible = /^https?:\/\/.+/.test(SUPABASE_URL) && SUPABASE_CLE.length > 20;
 const lire = () => { try { return JSON.parse(localStorage.getItem('toc-ligne')); } catch { return null; } };
 const garder = s => { L.session = s; try { s ? localStorage.setItem('toc-ligne', JSON.stringify(s)) : localStorage.removeItem('toc-ligne'); } catch {} };
-export const L = { session: disponible ? lire() : null, vue: null, coups: [], perdu: false, surVue: () => {}, surLien: () => {} };
+export const L = { session: disponible ? lire() : null, vue: null, coups: [], perdu: false, surVue: () => {}, surLien: () => {}, surReaction: () => {} };
 let attentes = [], canal = null, client = null, branche = false, dernier = 0, enCours = null;
 
 async function appeler(action, d = {}) {
@@ -28,6 +28,7 @@ export const attendreQue = si => new Promise(ok => { if (L.vue && si(L.vue)) ok(
 export const oublierAttentes = () => { attentes = []; };
 
 async function entrer(action, d) { const r = await appeler(action, d); garder({ code: r.vue.code, jeton: r.jeton || d.jeton }); L.vue = null; L.coups = []; recevoir(r.vue); ecouter(); return r.vue; }
+export const groupe = (action, d) => appeler(action, d), reagir = r => appeler('reagir', { ...L.session, r });
 export const creer = d => entrer('creer', d);
 export const rejoindre = (code, d) => entrer('rejoindre', { ...d, code, ...(L.session?.code === code ? { jeton: L.session.jeton } : {}) });
 export async function agir(action, d = {}) { const r = await appeler(action, { ...L.session, ...d, depuis: depuis() }); recevoir(r.vue); return r.vue; }
@@ -43,7 +44,7 @@ async function ecouter() { // le signal dit seulement « ça a changé » ; les 
   const code = L.session.code; if (canal) client.removeChannel(canal); canal = null; branche = false;
   try { if (!self.supabase) await charger('vendor/supabase.js'); client ??= self.supabase.createClient(SUPABASE_URL, SUPABASE_CLE, { auth: { persistSession: false, autoRefreshToken: false } }); } catch { return; }
   if (L.session?.code !== code) return;
-  canal = client.channel('toc-' + code).on('broadcast', { event: 'maj' }, ({ payload }) => { if (L.vue && !(payload?.v <= L.vue.version)) { clearTimeout(rappel); rappel = setTimeout(() => rafraichir().catch(() => {}), 60); } }).subscribe(s => { branche = s === 'SUBSCRIBED'; });
+  canal = client.channel('toc-' + code).on('broadcast', { event: 'maj' }, ({ payload }) => { if (L.vue && !(payload?.v <= L.vue.version)) { clearTimeout(rappel); rappel = setTimeout(() => rafraichir().catch(() => {}), 60); } }).on('broadcast', { event: 'reac' }, ({ payload }) => { if (L.vue && Number.isInteger(payload?.j) && Number.isInteger(payload?.r)) L.surReaction(payload.j, payload.r); }).subscribe(s => { branche = s === 'SUBSCRIBED'; });
 }
 setInterval(() => { if (L.session && L.vue && !document.hidden && Date.now() - dernier > (!branche ? 3000 : L.vue.etat?.tour === L.vue.moi ? 20000 : 7000)) rafraichir().catch(() => {}); }, 1000);
 const retour = () => { if (L.session && L.vue && !document.hidden) rafraichir().catch(() => {}); };

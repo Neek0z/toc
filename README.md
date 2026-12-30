@@ -26,7 +26,7 @@ Puis les étapes 3 et 4.
 
 ## Vérifier
 
-La page `verifier.html` du site joue une partie complète en équipe sur le vrai serveur et dit ce qui ne va pas.
+La page `verifier.html` du site joue une partie complète en équipe sur le vrai serveur et dit ce qui ne va pas. Avec `?groupe`, elle vérifie aussi les scores entre amis (elle crée un groupe « Vérification »).
 
 Ouvre le site sur deux téléphones, choisis **En ligne**, crée une partie sur l'un et rejoins-la avec le code sur l'autre.
 

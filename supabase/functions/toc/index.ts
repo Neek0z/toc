@@ -3,6 +3,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { analyser, choisir, choisirDon, donner, jouer, nouvelle } from './moteur.js';
 import { REGLES, VERSION } from './regles.js';
+import { classement, memeNom, resultat } from './classement.js';
 
 const ENTETES = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const LETTRES = 'ABCDEFGHJKLMNPRSTUVWXYZ', PRENOMS = ['Jean', 'Paul', 'Léa', 'Zoé', 'Hugo', 'Nina', 'Max', 'Lina'];
@@ -10,7 +11,7 @@ const ATTENTE = Number(Deno.env.get('TOC_ATTENTE') ?? 40), GARDES = 80; // secon
 class Refus extends Error {}
 type Siege = { nom: string; formes: Record<string, string>; cle: string | null; absent?: boolean; hote?: boolean };
 // deno-lint-ignore no-explicit-any
-type Partie = { code: string; statut: string; n: number; equipe: boolean; sieges: Siege[]; etat: any; coups: any[]; seq: number; version: number; maj: string };
+type Partie = { code: string; statut: string; n: number; equipe: boolean; groupe: { code: string; nom: string } | null; sieges: Siege[]; etat: any; coups: any[]; seq: number; version: number; maj: string };
 
 function cleSecrete() { // nouvelles clés d'abord, ancienne clé service_role en secours
   try { const k = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}'); const v = k.default ?? Object.values(k)[0]; if (v) return v as string; } catch { /* format inattendu */ }
@@ -21,19 +22,20 @@ const table = () => base.from('toc_parties');
 
 const hasard = (n: number) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 const empreinte = async (t: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, '0')).join('');
-const nomPropre = (x: unknown) => { const t = String(x ?? '').replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 12); if (!t) throw new Refus('Il faut un prénom'); return t; };
+const nomPropre = (x: unknown, max = 12, vide = 'Il faut un prénom') => { const t = String(x ?? '').replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max).trim(); if (!t) throw new Refus(vide); return t; };
 const formesPropres = (x: unknown) => Object.fromEntries(Object.entries(x && typeof x === 'object' ? x : {}).filter(([k, v]) => /^[a-z]{1,16}$/.test(k) && typeof v === 'string' && /^[a-z]{1,16}$/.test(v)).slice(0, 12)) as Record<string, string>;
 const vide = (): Siege => ({ nom: '', formes: {}, cle: null }), presents = (p: Partie) => p.sieges.filter((s) => s.cle).length;
 const hoteDe = (p: Partie) => { const j = p.sieges.findIndex((s) => s.cle && s.hote); return j >= 0 ? j : p.sieges.findIndex((s) => s.cle); };
+const nomLibre = (p: Partie, nom: string, moi = -1) => { if (p.sieges.some((s, j) => j !== moi && s.cle && memeNom(s.nom) === memeNom(nom))) throw new Refus(`Il y a déjà ${nom} dans la partie : ajoute une lettre`); return nom; };
 const automatique = (p: Partie, j: number) => !p.sieges[j]?.cle || !!p.sieges[j].absent;
 
 // Ce qu'un joueur a le droit de voir : sa main, et seulement le nombre de cartes des autres
 function vue(p: Partie, moi: number, depuis = -1) {
   const e = p.etat;
   return {
-    code: p.code, statut: p.statut, n: p.n, equipe: p.equipe, version: p.version, seq: p.seq, moi, hote: hoteDe(p),
+    code: p.code, statut: p.statut, n: p.n, equipe: p.equipe, groupe: p.groupe ?? null, version: p.version, seq: p.seq, moi, hote: hoteDe(p),
     sieges: p.sieges.map((s) => ({ nom: s.nom, formes: s.formes, humain: !!s.cle, absent: !!s.absent })),
-    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, cartes: x.main.length })) },
+    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === 'fini' ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, cartes: x.main.length })) },
     coups: p.coups.filter((c) => c.s > depuis),
   };
 }
@@ -59,7 +61,7 @@ const signalerEchange = (p: Partie) => { p.coups.push({ s: ++p.seq, troc: true }
 // deno-lint-ignore no-explicit-any
 function commencer(p: Partie) {
   const pris = new Set(p.sieges.map((s) => s.nom)), libres = PRENOMS.filter((x) => !pris.has(x));
-  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); p.etat = nouvelle(p.n, REGLES.departLance, p.equipe); p.etat.tour = hasard(p.n); p.coups = [{ s: ++p.seq, debut: true, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
+  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); p.etat = nouvelle(p.n, REGLES.departLance, p.equipe); p.etat.tour = hasard(p.n); p.etat.qui = p.sieges.map((s) => (s.cle ? s.nom : null)); p.coups = [{ s: ++p.seq, debut: true, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
 }
 
 function taille(p: Partie, n: number) { // change le nombre de places sans perdre personne ; en équipe, toujours 4, 6 ou 8
@@ -67,24 +69,36 @@ function taille(p: Partie, n: number) { // change le nombre de places sans perdr
   const trop = p.sieges.slice(n).filter((s) => s.cle); p.sieges = p.sieges.slice(0, n); while (p.sieges.length < n) p.sieges.push(vide());
   for (const s of trop) p.sieges[p.sieges.findIndex((x) => !x.cle)] = s; p.n = n;
 }
-async function prevenir(p: Partie) { // simple signal « ça a changé », sans aucune donnée de jeu
+async function diffuser(p: Partie, event: string, payload: unknown) { // message bref à tous les téléphones de la partie
   const cle = cleSecrete(), entetes: Record<string, string> = { apikey: cle, 'Content-Type': 'application/json' }; if (cle.startsWith('ey')) entetes.Authorization = 'Bearer ' + cle;
   try {
-    const x = await fetch(Deno.env.get('SUPABASE_URL') + '/realtime/v1/api/broadcast', { method: 'POST', headers: entetes, signal: AbortSignal.timeout(1500), body: JSON.stringify({ messages: [{ topic: 'toc-' + p.code, event: 'maj', payload: { v: p.version }, private: false }] }) });
+    const x = await fetch(Deno.env.get('SUPABASE_URL') + '/realtime/v1/api/broadcast', { method: 'POST', headers: entetes, signal: AbortSignal.timeout(1500), body: JSON.stringify({ messages: [{ topic: 'toc-' + p.code, event, payload, private: false }] }) });
     if (!x.ok) console.warn('signal refusé', x.status, await x.text());
   } catch (x) { console.warn('signal non envoyé', String(x)); } // sans gravité : les téléphones vérifient aussi d'eux-mêmes
 }
+const prevenir = (p: Partie) => diffuser(p, 'maj', { v: p.version }); // simple signal « ça a changé », sans aucune donnée de jeu
 async function lire(code: unknown) {
   if (typeof code !== 'string' || !/^[A-Z]{5}$/.test(code)) throw new Refus('Ce code ne correspond à aucune partie');
   const { data, error } = await table().select('*').eq('code', code).maybeSingle(); if (error) throw error;
   if (!data) throw new Refus('Ce code ne correspond à aucune partie'); return data as Partie;
 }
+// Partie finie : son résultat rejoint le classement du groupe, si au moins deux personnes jouaient
+async function enregistrer(p: Partie) {
+  const qui = p.etat.qui; if (!p.groupe || !p.etat.bilan || !qui || qui.filter(Boolean).length < 2) return;
+  const { error } = await base.from('toc_resultats').insert({ groupe: p.groupe.code, equipe: !!p.etat.equipe, joueurs: resultat(p.etat, qui) }); if (error) console.error('résultat non enregistré', error);
+}
+async function lireGroupe(code: unknown) {
+  const { data, error } = typeof code === 'string' && /^[A-Z]{6}$/.test(code) ? await base.from('toc_groupes').select('code,nom').eq('code', code).maybeSingle() : { data: null, error: null };
+  if (error) throw error; if (!data) throw new Refus("Ce groupe n'existe pas"); return data as { code: string; nom: string };
+}
+const tirer = (k: number) => Array.from({ length: k }, () => LETTRES[hasard(LETTRES.length)]).join('');
+const derniers = new Map<string, number>(); // dernière réaction de chaque joueur, pour éviter les rafales
 // Lit, modifie, réécrit ; recommence si quelqu'un a écrit entre-temps
 async function modifier(code: unknown, f: (p: Partie) => unknown) {
   for (let essai = 0; essai < 6; essai++) {
-    const p = await lire(code), avant = p.version; if ((await f(p)) === false) return p; p.version++;
-    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: new Date().toISOString() }).eq('code', p.code).eq('version', avant).select('code');
-    if (error) throw error; if (data.length) { await prevenir(p); return p; }
+    const p = await lire(code), avant = p.version, statut = p.statut; if ((await f(p)) === false) return p; p.version++;
+    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: new Date().toISOString() }).eq('code', p.code).eq('version', avant).select('code');
+    if (error) throw error; if (data.length) { if (statut === 'jeu' && p.statut === 'fini') await enregistrer(p); await prevenir(p); return p; }
     await new Promise((ok) => setTimeout(ok, 30 + hasard(120)));
   }
   throw new Refus('Trop de monde en même temps, réessaie');
@@ -104,9 +118,10 @@ async function traiter(d: any) {
       const nom = nomPropre(d.nom), n = Math.min(8, Math.max(2, Number(d.n) | 0 || 4)), jeton = crypto.randomUUID() + crypto.randomUUID();
       await table().delete().lt('maj', new Date(Date.now() - 14 * 864e5).toISOString());
       const { count } = await table().select('code', { count: 'exact', head: true }).gt('cree', new Date(Date.now() - 36e5).toISOString()); if ((count ?? 0) > 300) throw new Refus('Trop de parties créées, réessaie dans une heure');
+      const groupe = d.groupe ? await lireGroupe(d.groupe).catch((x) => { if (x instanceof Refus) return null; throw x; }) : null;
       const sieges: Siege[] = Array.from({ length: n }, vide); sieges[0] = { nom, formes: formesPropres(d.formes), cle: await empreinte(jeton), hote: true };
       for (let k = 0; k < 8; k++) {
-        const code = Array.from({ length: 5 }, () => LETTRES[hasard(LETTRES.length)]).join(''), { data, error } = await table().insert({ code, n, sieges }).select().single();
+        const code = tirer(5), { data, error } = await table().insert({ code, n, sieges, groupe }).select().single();
         if (!error) return { jeton, vue: vue(data as Partie, 0) }; if (error.code !== '23505') throw error;
       }
       throw new Refus('Réessaie');
@@ -115,16 +130,30 @@ async function traiter(d: any) {
       const nom = nomPropre(d.nom), jeton = crypto.randomUUID() + crypto.randomUUID(), neuve = await empreinte(jeton); let deja = false;
       const p = await modifier(d.code, (q) => {
         if (cle && q.sieges.some((s) => s.cle === cle)) { deja = true; return false; }
-        dansSalon(q); let k = q.sieges.findIndex((s) => !s.cle);
+        dansSalon(q); nomLibre(q, nom); let k = q.sieges.findIndex((s) => !s.cle);
         if (k < 0) { if (q.n + (q.equipe ? 2 : 1) > 8) throw new Refus('La partie est complète'); k = q.n; taille(q, q.n + (q.equipe ? 2 : 1)); }
         q.sieges[k] = { nom, formes: formesPropres(d.formes), cle: neuve };
       });
       return deja ? { vue: vue(p, place(p)) } : { jeton, vue: vue(p, p.sieges.findIndex((s) => s.cle === neuve)) };
     }
     case 'etat': { const p = await lire(d.code); return { vue: vue(p, place(p), depuis) }; }
-    case 'profil': return agir((p, j) => { dansSalon(p); p.sieges[j].nom = nomPropre(d.nom); p.sieges[j].formes = formesPropres(d.formes); });
+    case 'profil': return agir((p, j) => { dansSalon(p); p.sieges[j].nom = nomLibre(p, nomPropre(d.nom), j); p.sieges[j].formes = formesPropres(d.formes); });
     case 'nombre': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); taille(p, Number(d.n) | 0); });
     case 'format': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.equipe = !!d.equipe; taille(p, p.n); });
+    case 'grouper': { const g = d.groupe ? await lireGroupe(d.groupe) : null; return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.groupe = g; }); }
+    case 'reagir': { // un numéro de réaction, jamais de texte libre ; rien n'est gardé
+      const r = Number(d.r); if (!Number.isInteger(r) || r < 0 || r > 31) throw new Refus('Réaction inconnue'); const p = await lire(d.code), j = place(p), t = Date.now();
+      if (t - (derniers.get(cle!) ?? 0) < 1200) return { ok: false }; if (derniers.size > 2000) derniers.clear(); derniers.set(cle!, t); await diffuser(p, 'reac', { j, r }); return { ok: true };
+    }
+    case 'groupe-creer': {
+      const nom = nomPropre(d.nom, 24, 'Donne un nom au groupe'), { count } = await base.from('toc_groupes').select('code', { count: 'exact', head: true }).gt('cree', new Date(Date.now() - 36e5).toISOString()); if ((count ?? 0) > 100) throw new Refus('Trop de groupes créés, réessaie dans une heure');
+      for (let k = 0; k < 8; k++) { const code = tirer(6), { error } = await base.from('toc_groupes').insert({ code, nom }); if (!error) return { groupe: { code, nom } }; if (error.code !== '23505') throw error; }
+      throw new Refus('Réessaie');
+    }
+    case 'groupe-voir': {
+      const groupe = await lireGroupe(d.groupe), { data, error } = await base.from('toc_resultats').select('joueurs').eq('groupe', groupe.code).order('id', { ascending: false }).limit(1000); if (error) throw error;
+      return { groupe, classement: classement(data as { joueurs: any[] }[]) };
+    }
     case 'place': return agir((p, j) => { // prend une autre place ; si elle est occupée, les deux joueurs permutent
       dansSalon(p); const k = Number(d.k); if (!Number.isInteger(k) || !p.sieges[k] || k === j) return false; [p.sieges[j], p.sieges[k]] = [p.sieges[k], p.sieges[j]]; });
     case 'demarrer': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); commencer(p); });

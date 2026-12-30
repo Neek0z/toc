@@ -37,7 +37,7 @@ export function creerScene(canvas) {
   const ctl = new OrbitControls(cam, canvas); Object.assign(ctl, { enableDamping: true, dampingFactor: .09, maxPolarAngle: 1.05, minDistance: 9, maxDistance: 80, screenSpacePanning: false, autoRotateSpeed: .55 });
 
   // --- animations : une durée est multipliée par l'allure choisie
-  const actifs = new Set(); let besoin = 2, date = 0, allure = 1;
+  const actifs = new Set(); let besoin = 2, date = 0, allure = 1, lenteur = 1, cinema = null, visee = null; // lenteur < 1 : tout ralentit, sauf la caméra
   const sale = () => { besoin = 2; }, ombres = () => { rendu.shadowMap.needsUpdate = true; sale(); }, doux = t => t * t * (3 - 2 * t);
   const anime = (ms, f, e = doux, bouge = false) => new Promise(ok => { if (ms <= 0) { f(1); sale(); return ok(); } actifs.add({ ms, f, e, ok, t: 0, bouge }); });
   const jeu = (ms, f, e) => anime(ms * allure, f, e, true);
@@ -133,7 +133,7 @@ export function creerScene(canvas) {
     for (const { j, b, p } of liste) for (const [m, col] of [[1, '#ffffff'], [0, '#0b1216']]) { const x = new THREE.Mesh(anneau, new THREE.MeshBasicMaterial({ color: col, transparent: true, depthTest: !m, toneMapped: false, fog: false })); x.position.copy(place(j, b, p)).divideScalar(trou); x.position.y = m ? .14 : .08; x.renderOrder = m ? 3 : 2; x.scale.setScalar(m ? 1 : 1.12); repere.add(x); }
     sale();
   }
-  const v = new THREE.Vector3(), ecran = (j, b, p) => { v.copy(place(j, b, p)).project(cam); const q = canvas.getBoundingClientRect(); return { x: (v.x + 1) / 2 * q.width + q.left, y: (1 - v.y) / 2 * q.height + q.top }; };
+  const v = new THREE.Vector3(), ecran = (j, b, p, haut = 0) => { v.copy(place(j, b, p)); v.y += haut * trou; v.project(cam); const q = canvas.getBoundingClientRect(); return { x: (v.x + 1) / 2 * q.width + q.left, y: (1 - v.y) / 2 * q.height + q.top }; };
 
   // --- outil pour compter : trous 0..L-1 = piste (sens de marche), puis 4 trous de couloir par joueur
   const mesure = new THREE.Group(), etiq = {}; scene.add(mesure);
@@ -162,12 +162,12 @@ export function creerScene(canvas) {
   // --- boucle : pleine cadence en action, 30 images/s au repos, rien si la scène est figée
   let reste = 0, temps = 0, lent = 0, vite = 0; const base = new THREE.Vector3();
   function boucle(ms) {
-    requestAnimationFrame(boucle); const brut = ms - date || 16, dt = Math.min(50, brut); date = ms; let bouge = false;
-    for (const a of [...actifs]) { a.t = Math.min(1, a.t + dt / a.ms); a.f(a.e(a.t)); bouge ||= a.bouge; if (a.t >= 1) { actifs.delete(a); a.ok(); } }
+    requestAnimationFrame(boucle); const brut = ms - date || 16, dr = Math.min(50, brut), dt = dr * lenteur; date = ms; let bouge = false;
+    for (const a of [...actifs]) { a.t = Math.min(1, a.t + (a.reel ? dr : dt) / a.ms); a.f(a.e(a.t)); bouge ||= a.bouge; if (a.t >= 1) { actifs.delete(a); a.ok(); } }
     if (bouge) rendu.shadowMap.needsUpdate = true;
     if (pulse) { const k = .55 + .45 * Math.sin(ms / 190); repere.children.forEach((x, i) => { if (!(i & 1)) x.material.opacity = k; }); }
-    if (ctl.enabled && ctl.update(dt / 1000)) sale(); const vif = actifs.size || pulse || besoin > 0; reste += dt; if (!vif && reste < 31) return;
-    const s = Math.min(.06, reste / 1000); reste = 0; temps += s; if (!calme) bio?.maj(temps, s, fx);
+    if (ctl.enabled && ctl.update(dr / 1000)) sale(); const vif = actifs.size || pulse || besoin > 0; reste += dr; if (!vif && reste < 31) return;
+    const s = Math.min(.06, reste / 1000) * lenteur; reste = 0; temps += s; if (!calme) bio?.maj(temps, s, fx);
     const hp = rendu.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)), nbp = fx.maj(s, hp); if (!vif && !nbp && (calme || (idBio === 'atelier' && tourJ < 0 && !pieux.some(m => m.visible)))) return;
     if (!calme) { for (const b of bulles) b.uniforms.t.value = temps; if (secteur?.visible) for (const m of secteur.children) m.material.opacity = m.userData.o * (.62 + .38 * Math.sin(temps * 3.4)); }
     if (besoin > 0) besoin--; const dc = cam.position.distanceTo(ctl.target); if (bio) { scene.fog.near = dc + bio.brume[0]; scene.fog.far = dc + bio.brume[1]; bio.brumer?.(scene.fog.near, scene.fog.far); }
@@ -185,7 +185,7 @@ export function creerScene(canvas) {
   let marges = { h: 60, b: 200, d: 0 }, dessus = false, libre = false, accueil = false, w = 1, hh = 1;
   const pose = (d, el) => new THREE.Vector3(0, Math.sin(el) * d, Math.cos(el) * d);
   function cadrer(ms = 600) {
-    libre = false; const dispo = hh - marges.h - marges.b, large = w - marges.d, el = accueil ? .66 : dessus ? 1.54 : large < dispo * 1.05 ? 1 : .8, cible = new THREE.Vector3(), test = new THREE.PerspectiveCamera(cam.fov, w / hh, 1, 200), R = accueil ? 10.1 : 10.5; let d = 15, bas = 0;
+    libre = false; cinema = null; lenteur = 1; const dispo = hh - marges.h - marges.b, large = w - marges.d, el = accueil ? .66 : dessus ? 1.54 : large < dispo * 1.05 ? 1 : .8, cible = new THREE.Vector3(), test = new THREE.PerspectiveCamera(cam.fov, w / hh, 1, 200), R = accueil ? 10.1 : 10.5; let d = 15, bas = 0;
     for (; d < 78; d += .5) {
       test.position.copy(pose(d, el)); test.lookAt(cible); test.updateMatrixWorld(); let y0 = 9, y1 = -9, x = 0;
       for (let i = 0; i < 24; i++) { const q = pt(R, i * TAU / 24).project(test); x = Math.max(x, Math.abs(q.x)); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
@@ -195,10 +195,17 @@ export function creerScene(canvas) {
   }
   let cible = null;
   function viser(p, c, ms) {
-    if (cible) actifs.delete(cible); const p0 = cam.position.clone(), c0 = ctl.target.clone(), s0 = new THREE.Spherical().setFromVector3(p0.clone().sub(c0)), s1 = new THREE.Spherical().setFromVector3(p.clone().sub(c)); s1.theta = s0.theta + Math.atan2(Math.sin(s1.theta - s0.theta), Math.cos(s1.theta - s0.theta)); if (!(s0.radius > 1)) { s0.copy(s1); }
+    if (cible) { actifs.delete(cible); cible.ok(); } visee = { p: p.clone(), c: c.clone() }; const p0 = cam.position.clone(), c0 = ctl.target.clone(), s0 = new THREE.Spherical().setFromVector3(p0.clone().sub(c0)), s1 = new THREE.Spherical().setFromVector3(p.clone().sub(c)); s1.theta = s0.theta + Math.atan2(Math.sin(s1.theta - s0.theta), Math.cos(s1.theta - s0.theta)); if (!(s0.radius > 1)) { s0.copy(s1); }
     ctl.enabled = false; ctl.autoRotate = false; const q = new THREE.Spherical();
-    return new Promise(ok => { const f = t => { q.set(s0.radius + (s1.radius - s0.radius) * t, s0.phi + (s1.phi - s0.phi) * t, s0.theta + (s1.theta - s0.theta) * t); ctl.target.lerpVectors(c0, c, t); cam.position.setFromSpherical(q).add(ctl.target); cam.lookAt(ctl.target); if (t >= 1) { ctl.enabled = !accueil; ctl.autoRotate = accueil && !calme; if (accueil) ctl.enabled = true; ctl.maxPolarAngle = 1.05; ctl.update(); cible = null; } }; if (ms <= 0) { f(1); sale(); return ok(); } cible = { ms, f, e: doux, ok, t: 0 }; actifs.add(cible); });
+    return new Promise(ok => { const f = t => { q.set(s0.radius + (s1.radius - s0.radius) * t, s0.phi + (s1.phi - s0.phi) * t, s0.theta + (s1.theta - s0.theta) * t); ctl.target.lerpVectors(c0, c, t); cam.position.setFromSpherical(q).add(ctl.target); cam.lookAt(ctl.target); if (t >= 1) { if (cinema) { cible = null; return; } ctl.enabled = !accueil; ctl.autoRotate = accueil && !calme; if (accueil) ctl.enabled = true; ctl.maxPolarAngle = 1.05; ctl.update(); cible = null; } }; if (ms <= 0) { f(1); sale(); return ok(); } cible = { ms, f, e: doux, ok, t: 0, reel: true }; actifs.add(cible); });
   }
+  // Moment fort : la caméra plonge vers un trou, en restant au-dessus du plateau pour que le décor ne la gêne pas, puis revient
+  function plonger(j, b, p, ms = 360) {
+    const deja = !!cinema; cinema ??= { ...(cible ? visee : { p: cam.position.clone(), c: ctl.target.clone() }), libre }; const c = place(j, b, p).setY(.95), D = w - marges.d < (hh - marges.h - marges.b) * .8 ? 10.5 : 8.5, t0 = Math.atan2(cam.position.x - ctl.target.x, cam.position.z - ctl.target.z); let m = null;
+    for (const d of [0, .35, -.35, .7, -.7, 1.05, -1.05, 1.4, -1.4, 1.75, -1.75, 2.1, -2.1, 2.5, -2.5]) { const q = new THREE.Vector3().setFromSphericalCoords(D, 1.1, t0 + d).add(c), r = Math.hypot(q.x, q.z); if (!m || r < m.r) m = { q, r, d }; if (r < 10.3) break; }
+    return viser(m.q, c, deja ? ms : ms + Math.abs(m.d) * 170);
+  }
+  function remonter(ms = 480) { if (!cinema) return Promise.resolve(); const x = cinema; cinema = null; lenteur = 1; return viser(x.p, x.c, ms).then(() => { libre = x.libre; }); }
   // Tourne la table pour mettre le joueur j devant soi ; figurines et cartes lui font face
   function tourner(j, ms = 800) {
     if (!n) return Promise.resolve();
@@ -208,5 +215,5 @@ export function creerScene(canvas) {
   const suivre = (j, b, p, ms) => { const c = place(j, b, p).multiplyScalar(.8), d = cam.position.clone().sub(ctl.target).normalize().multiplyScalar(17); return viser(c.clone().add(d), c, ms * allure); };
   function taille(m) { marges = m || marges; w = innerWidth; hh = innerHeight; rendu.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); if (n && !libre) cadrer(0); sale(); }
   ctl.addEventListener('start', () => { libre = true; ctl.autoRotate = false; }); requestAnimationFrame(boucle);
-  return { compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
+  return { plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
 }

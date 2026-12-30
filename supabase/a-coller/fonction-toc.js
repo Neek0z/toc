@@ -191,8 +191,26 @@ function bouger(e, j, c) {
     e.j[c.de.j].billes[c.de.b] = c.vers;
   } else for (const a of c.parts) poser(e, a);
 }
+var bilanVide = (n) => ({ prises: Array.from({ length: n }, () => Array(n).fill(0)), ...Object.fromEntries(["cases", "sorties", "jetees", "echanges"].map((k) => [k, Array(n).fill(0)])) });
+function compter(e, j, posees, c) {
+  const b = e.bilan ??= bilanVide(e.n);
+  if (!c) {
+    b.jetees[j] += posees.length;
+    return;
+  }
+  if (c.type === "echange") {
+    b.echanges[j]++;
+    return;
+  }
+  for (const a of c.parts) {
+    if (c.type === "sort") b.sorties[j]++;
+    else b.cases[j] += Math.abs(a.n);
+    if (a.prise) b.prises[j][a.prise.j]++;
+  }
+}
 function jouer(e, j, i, c) {
   const moi = e.j[j], posees = i === "toutes" ? moi.main.splice(0) : moi.main.splice(i, 1);
+  compter(e, j, posees, c);
   if (c) {
     bouger(e, j, c);
     if (rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j)))) e.gagnant = j;
@@ -240,6 +258,55 @@ function choisirDon(e, j) {
   }).sort((x, y) => x.s - y.s).slice(0, nbDons(e)).map((x) => x.i);
 }
 
+// supabase/functions/toc/classement.js
+var memeNom = (t) => String(t).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+function resultat(e, qui) {
+  const b = e.bilan, ami = (j) => e.equipe ? (j + e.n / 2) % e.n : -1, gagne = (j) => j === e.gagnant || j === ami(e.gagnant), L = [];
+  qui.forEach((nom, j) => {
+    if (!nom) return;
+    const victimes = {};
+    qui.forEach((v, k) => {
+      if (v && k !== j && b.prises[j][k]) victimes[v] = b.prises[j][k];
+    });
+    L.push({ nom, gagne: gagne(j), manges: b.prises[j].reduce((a, x) => a + x, 0), subis: b.prises.reduce((a, l) => a + l[j], 0), cases: b.cases[j], victimes, ami: qui[ami(j)] || null });
+  });
+  return L;
+}
+function classement(parties) {
+  const M = /* @__PURE__ */ new Map(), duos = /* @__PURE__ */ new Map(), duels = /* @__PURE__ */ new Map(), voir = (nom) => {
+    const k = memeNom(nom);
+    if (!M.has(k)) M.set(k, { nom, parties: 0, victoires: 0, manges: 0, subis: 0, serie: 0, fini: false, v: /* @__PURE__ */ new Map() });
+    return M.get(k);
+  };
+  const plus = (m, k, x, d) => {
+    const o = m.get(k) || { ...d, n: 0 };
+    o.n += x;
+    m.set(k, o);
+  };
+  for (const { joueurs } of parties) for (const x of joueurs) {
+    const m = voir(x.nom);
+    m.parties++;
+    m.victoires += x.gagne ? 1 : 0;
+    m.manges += x.manges;
+    m.subis += x.subis;
+    if (!x.gagne) m.fini = true;
+    else if (!m.fini) m.serie++;
+    for (const [v, n] of Object.entries(x.victimes || {})) {
+      const w = memeNom(v);
+      plus(m.v, w, n, { nom: v });
+      plus(duels, memeNom(x.nom) + "|" + w, n, { a: x.nom, b: v });
+    }
+    if (x.ami && memeNom(x.nom) < memeNom(x.ami)) {
+      const k = memeNom(x.nom) + "|" + memeNom(x.ami), d = duos.get(k) || { a: x.nom, b: x.ami, parties: 0, victoires: 0 };
+      d.parties++;
+      d.victoires += x.gagne ? 1 : 0;
+      duos.set(k, d);
+    }
+  }
+  const premier = (it, f) => [...it].sort(f)[0] || null, duo = premier([...duos.values()].filter((d) => d.victoires), (x, y) => y.victoires - x.victoires || x.parties - y.parties), duel = premier(duels.values(), (x, y) => y.n - x.n);
+  return { parties: parties.length, duo, duel: duel && duel.n > 1 ? duel : null, joueurs: [...M.values()].map(({ v, fini, ...m }) => ({ ...m, victime: premier(v.values(), (x, y) => y.n - x.n) })).sort((x, y) => y.victoires - x.victoires || x.parties - y.parties || y.manges - x.manges) };
+}
+
 // supabase/functions/toc/index.ts
 var ENTETES = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 var LETTRES = "ABCDEFGHJKLMNPRSTUVWXYZ";
@@ -261,9 +328,9 @@ var base = createClient(Deno.env.get("SUPABASE_URL"), cleSecrete(), { auth: { pe
 var table = () => base.from("toc_parties");
 var hasard = (n) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 var empreinte = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
-var nomPropre = (x) => {
-  const t = String(x ?? "").replace(/[\p{C}<>]/gu, "").replace(/\s+/g, " ").trim().slice(0, 12);
-  if (!t) throw new Refus("Il faut un prénom");
+var nomPropre = (x, max = 12, vide2 = "Il faut un prénom") => {
+  const t = String(x ?? "").replace(/[\p{C}<>]/gu, "").replace(/\s+/g, " ").trim().slice(0, max).trim();
+  if (!t) throw new Refus(vide2);
   return t;
 };
 var formesPropres = (x) => Object.fromEntries(Object.entries(x && typeof x === "object" ? x : {}).filter(([k, v]) => /^[a-z]{1,16}$/.test(k) && typeof v === "string" && /^[a-z]{1,16}$/.test(v)).slice(0, 12));
@@ -273,6 +340,10 @@ var hoteDe = (p) => {
   const j = p.sieges.findIndex((s) => s.cle && s.hote);
   return j >= 0 ? j : p.sieges.findIndex((s) => s.cle);
 };
+var nomLibre = (p, nom, moi = -1) => {
+  if (p.sieges.some((s, j) => j !== moi && s.cle && memeNom(s.nom) === memeNom(nom))) throw new Refus(`Il y a déjà ${nom} dans la partie : ajoute une lettre`);
+  return nom;
+};
 var automatique = (p, j) => !p.sieges[j]?.cle || !!p.sieges[j].absent;
 function vue(p, moi, depuis = -1) {
   const e = p.etat;
@@ -281,12 +352,13 @@ function vue(p, moi, depuis = -1) {
     statut: p.statut,
     n: p.n,
     equipe: p.equipe,
+    groupe: p.groupe ?? null,
     version: p.version,
     seq: p.seq,
     moi,
     hote: hoteDe(p),
     sieges: p.sieges.map((s) => ({ nom: s.nom, formes: s.formes, humain: !!s.cle, absent: !!s.absent })),
-    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, main: e.j[moi].main, j: e.j.map((x) => ({ billes: x.billes, cartes: x.main.length })) },
+    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === "fini" ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x) => ({ billes: x.billes, cartes: x.main.length })) },
     coups: p.coups.filter((c) => c.s > depuis)
   };
 }
@@ -323,6 +395,7 @@ function commencer(p) {
   });
   p.etat = nouvelle(p.n, REGLES.departLance, p.equipe);
   p.etat.tour = hasard(p.n);
+  p.etat.qui = p.sieges.map((s) => s.cle ? s.nom : null);
   p.coups = [{ s: ++p.seq, debut: true, billes: p.etat.j.map((x) => [...x.billes]), donne: Math.max(...p.etat.j.map((x) => x.main.length)) }];
   p.statut = "jeu";
   avancer(p);
@@ -337,16 +410,17 @@ function taille(p, n) {
   for (const s of trop) p.sieges[p.sieges.findIndex((x) => !x.cle)] = s;
   p.n = n;
 }
-async function prevenir(p) {
+async function diffuser(p, event, payload) {
   const cle = cleSecrete(), entetes = { apikey: cle, "Content-Type": "application/json" };
   if (cle.startsWith("ey")) entetes.Authorization = "Bearer " + cle;
   try {
-    const x = await fetch(Deno.env.get("SUPABASE_URL") + "/realtime/v1/api/broadcast", { method: "POST", headers: entetes, signal: AbortSignal.timeout(1500), body: JSON.stringify({ messages: [{ topic: "toc-" + p.code, event: "maj", payload: { v: p.version }, private: false }] }) });
+    const x = await fetch(Deno.env.get("SUPABASE_URL") + "/realtime/v1/api/broadcast", { method: "POST", headers: entetes, signal: AbortSignal.timeout(1500), body: JSON.stringify({ messages: [{ topic: "toc-" + p.code, event, payload, private: false }] }) });
     if (!x.ok) console.warn("signal refusé", x.status, await x.text());
   } catch (x) {
     console.warn("signal non envoyé", String(x));
   }
 }
+var prevenir = (p) => diffuser(p, "maj", { v: p.version });
 async function lire(code) {
   if (typeof code !== "string" || !/^[A-Z]{5}$/.test(code)) throw new Refus("Ce code ne correspond à aucune partie");
   const { data, error } = await table().select("*").eq("code", code).maybeSingle();
@@ -354,14 +428,29 @@ async function lire(code) {
   if (!data) throw new Refus("Ce code ne correspond à aucune partie");
   return data;
 }
+async function enregistrer(p) {
+  const qui = p.etat.qui;
+  if (!p.groupe || !p.etat.bilan || !qui || qui.filter(Boolean).length < 2) return;
+  const { error } = await base.from("toc_resultats").insert({ groupe: p.groupe.code, equipe: !!p.etat.equipe, joueurs: resultat(p.etat, qui) });
+  if (error) console.error("résultat non enregistré", error);
+}
+async function lireGroupe(code) {
+  const { data, error } = typeof code === "string" && /^[A-Z]{6}$/.test(code) ? await base.from("toc_groupes").select("code,nom").eq("code", code).maybeSingle() : { data: null, error: null };
+  if (error) throw error;
+  if (!data) throw new Refus("Ce groupe n'existe pas");
+  return data;
+}
+var tirer = (k) => Array.from({ length: k }, () => LETTRES[hasard(LETTRES.length)]).join("");
+var derniers = /* @__PURE__ */ new Map();
 async function modifier(code, f) {
   for (let essai = 0; essai < 6; essai++) {
-    const p = await lire(code), avant = p.version;
+    const p = await lire(code), avant = p.version, statut = p.statut;
     if (await f(p) === false) return p;
     p.version++;
-    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: (/* @__PURE__ */ new Date()).toISOString() }).eq("code", p.code).eq("version", avant).select("code");
+    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: (/* @__PURE__ */ new Date()).toISOString() }).eq("code", p.code).eq("version", avant).select("code");
     if (error) throw error;
     if (data.length) {
+      if (statut === "jeu" && p.statut === "fini") await enregistrer(p);
       await prevenir(p);
       return p;
     }
@@ -396,10 +485,14 @@ async function traiter(d) {
       await table().delete().lt("maj", new Date(Date.now() - 14 * 864e5).toISOString());
       const { count } = await table().select("code", { count: "exact", head: true }).gt("cree", new Date(Date.now() - 36e5).toISOString());
       if ((count ?? 0) > 300) throw new Refus("Trop de parties créées, réessaie dans une heure");
+      const groupe = d.groupe ? await lireGroupe(d.groupe).catch((x) => {
+        if (x instanceof Refus) return null;
+        throw x;
+      }) : null;
       const sieges = Array.from({ length: n }, vide);
       sieges[0] = { nom, formes: formesPropres(d.formes), cle: await empreinte(jeton), hote: true };
       for (let k = 0; k < 8; k++) {
-        const code = Array.from({ length: 5 }, () => LETTRES[hasard(LETTRES.length)]).join(""), { data, error } = await table().insert({ code, n, sieges }).select().single();
+        const code = tirer(5), { data, error } = await table().insert({ code, n, sieges, groupe }).select().single();
         if (!error) return { jeton, vue: vue(data, 0) };
         if (error.code !== "23505") throw error;
       }
@@ -414,6 +507,7 @@ async function traiter(d) {
           return false;
         }
         dansSalon(q);
+        nomLibre(q, nom);
         let k = q.sieges.findIndex((s) => !s.cle);
         if (k < 0) {
           if (q.n + (q.equipe ? 2 : 1) > 8) throw new Refus("La partie est complète");
@@ -431,7 +525,7 @@ async function traiter(d) {
     case "profil":
       return agir((p, j) => {
         dansSalon(p);
-        p.sieges[j].nom = nomPropre(d.nom);
+        p.sieges[j].nom = nomLibre(p, nomPropre(d.nom), j);
         p.sieges[j].formes = formesPropres(d.formes);
       });
     case "nombre":
@@ -447,6 +541,39 @@ async function traiter(d) {
         p.equipe = !!d.equipe;
         taille(p, p.n);
       });
+    case "grouper": {
+      const g = d.groupe ? await lireGroupe(d.groupe) : null;
+      return agir((p, j) => {
+        hoteSeul(p, j);
+        dansSalon(p);
+        p.groupe = g;
+      });
+    }
+    case "reagir": {
+      const r = Number(d.r);
+      if (!Number.isInteger(r) || r < 0 || r > 31) throw new Refus("Réaction inconnue");
+      const p = await lire(d.code), j = place(p), t = Date.now();
+      if (t - (derniers.get(cle) ?? 0) < 1200) return { ok: false };
+      if (derniers.size > 2e3) derniers.clear();
+      derniers.set(cle, t);
+      await diffuser(p, "reac", { j, r });
+      return { ok: true };
+    }
+    case "groupe-creer": {
+      const nom = nomPropre(d.nom, 24, "Donne un nom au groupe"), { count } = await base.from("toc_groupes").select("code", { count: "exact", head: true }).gt("cree", new Date(Date.now() - 36e5).toISOString());
+      if ((count ?? 0) > 100) throw new Refus("Trop de groupes créés, réessaie dans une heure");
+      for (let k = 0; k < 8; k++) {
+        const code = tirer(6), { error } = await base.from("toc_groupes").insert({ code, nom });
+        if (!error) return { groupe: { code, nom } };
+        if (error.code !== "23505") throw error;
+      }
+      throw new Refus("Réessaie");
+    }
+    case "groupe-voir": {
+      const groupe = await lireGroupe(d.groupe), { data, error } = await base.from("toc_resultats").select("joueurs").eq("groupe", groupe.code).order("id", { ascending: false }).limit(1e3);
+      if (error) throw error;
+      return { groupe, classement: classement(data) };
+    }
     case "place":
       return agir((p, j) => {
         dansSalon(p);

@@ -97,10 +97,16 @@ export function analyser(e, j) {
 export function bouger(e, j, c) {
   if (c.type === 'echange') { e.j[c.cible.j].billes[c.cible.b] = c.retour; e.j[c.de.j].billes[c.de.b] = c.vers; } else for (const a of c.parts) poser(e, a);
 }
+// Compte ce qui servira au résumé et au classement. prises[a][b] = nombre de pions de b mangés par a
+export const bilanVide = n => ({ prises: Array.from({ length: n }, () => Array(n).fill(0)), ...Object.fromEntries(['cases', 'sorties', 'jetees', 'echanges'].map(k => [k, Array(n).fill(0)])) });
+function compter(e, j, posees, c) {
+  const b = e.bilan ??= bilanVide(e.n); if (!c) { b.jetees[j] += posees.length; return; } if (c.type === 'echange') { b.echanges[j]++; return; }
+  for (const a of c.parts) { if (c.type === 'sort') b.sorties[j]++; else b.cases[j] += Math.abs(a.n); if (a.prise) b.prises[j][a.prise.j]++; }
+}
 // c = coup choisi, ou null pour jeter la carte i ; i = 'toutes' jette toute la main. Renvoie les cartes posées.
 export function jouer(e, j, i, c) {
   const moi = e.j[j], posees = i === 'toutes' ? moi.main.splice(0) : moi.main.splice(i, 1);
-  if (c) { bouger(e, j, c); if (rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j)))) e.gagnant = j; }
+  compter(e, j, posees, c); if (c) { bouger(e, j, c); if (rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j)))) e.gagnant = j; }
   e.tour = (j + 1) % e.n;
   if (e.gagnant < 0) { if (e.j.every(x => !x.main.length)) distribuer(e); while (!e.j[e.tour].main.length) e.tour = (e.tour + 1) % e.n; }
   return posees;
