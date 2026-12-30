@@ -21,6 +21,7 @@ function recevoir(v) {
   if (!v || (L.vue && L.vue.code === v.code && v.version < L.vue.version)) return; // réponse en retard : on l'ignore
   if (L.vue?.code !== v.code) L.coups = [];
   const connus = new Set(L.coups.map(c => c.s)); L.coups = [...L.coups, ...v.coups.filter(c => !connus.has(c.s))].sort((a, b) => a.s - b.s).slice(-120);
+  if (L.session?.code === v.code && !!L.session.fini !== (v.statut === 'fini')) garder({ ...L.session, fini: v.statut === 'fini' ? Date.now() : 0 }); // une partie finie ne se rouvre pas toute seule
   L.vue = v; dernier = Date.now(); attentes = attentes.filter(a => !(a.si(v) && (a.ok(v), true))); L.surVue(v);
 }
 const depuis = () => L.coups.at(-1)?.s ?? -1;

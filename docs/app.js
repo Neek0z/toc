@@ -369,7 +369,7 @@ $('apprendre').onclick = $('bienvenue-oui').onclick = () => { $('bienvenue').hid
 // --- en ligne : porte d'entrée, salon, partie
 const souci = t => { $('souci').textContent = t; $('souci').hidden = !t; if (!enJeu) mesurer(); }, profil = () => ({ nom: brut(0), formes: reg.joueurs[0].formes }), hote = () => L.vue.moi === L.vue.hote;
 function quitterTable() { table = false; fermer(); L.vue = null; souci(''); vitrine(); }
-function peindrePorte() { $('mon-image').src = S.apercu(0, forme(0)); if (document.activeElement !== $('pseudo')) $('pseudo').value = brut(0) === 'Toi' ? '' : brut(0); $('revenir').hidden = !L.session; $('revenir').textContent = 'Reprendre la partie ' + (L.session?.code || ''); peindreGroupe(); }
+function peindrePorte() { $('mon-image').src = S.apercu(0, forme(0)); if (document.activeElement !== $('pseudo')) $('pseudo').value = brut(0) === 'Toi' ? '' : brut(0); $('revenir').hidden = !L.session; $('revenir').textContent = (L.session?.fini ? 'Revenir à la table ' : 'Reprendre la partie ') + (L.session?.code || ''); peindreGroupe(); }
 const peindreGroupe = () => { const g = amis.actif(); $('scores').querySelector('span').textContent = g ? 'Scores : ' + g.nom : 'Scores'; };
 amis.installer(reg, noter, async choisi => { peindreReglages(); if (!enJeu) mesurer(); if (choisi && table && L.vue?.statut === 'salon' && hote()) agir('grouper', { groupe: amis.actif()?.code || null }).catch(x => souci(x.message)); });
 $('scores').onclick = () => amis.ouvrir(); $('salon-scores').onclick = () => amis.ouvrir(L.vue?.groupe?.code || undefined);
@@ -388,7 +388,8 @@ async function entrerSalon(f) { // évite les doubles appuis et montre l'erreur 
 }
 $('creer').onclick = () => entrerSalon(() => creer({ ...profil(), n: reg.n, groupe: amis.actif()?.code || null, fou: fouChoisi() }).then(() => reg.equipe ? agir('format', { equipe: true }) : null));
 $('porte').addEventListener('submit', ev => { ev.preventDefault(); const c = $('code').value; if (c.length !== 5) return souci('Le code fait 5 lettres'); $('code').blur(); entrerSalon(() => rejoindre(c, profil())); });
-async function retrouver(direct) { try { souci('Connexion…'); await reprendre(); souci(''); if (!reg.ligne) return; if (L.vue.statut === 'salon') accueil(); else if (direct) lancerEnLigne(false); else { fermer(); L.vue = null; peindreReglages(); } } catch (x) { if (!x.reseau) oublier(); if (reg.ligne) souci(x.reseau ? x.message : 'Cette partie n\'existe plus'); peindreReglages(); } }
+async function retrouver(direct, seul = false) { // seul : au lancement de l'app, sans que personne ne l'ait demandé
+  try { souci('Connexion…'); await reprendre(); souci(''); if (!reg.ligne) return; if (L.vue.statut === 'salon') accueil(); else if (direct && !(seul && L.vue.statut === 'fini')) lancerEnLigne(false); else { fermer(); L.vue = null; peindreReglages(); } } catch (x) { if (!x.reseau) oublier(); if (reg.ligne) souci(x.reseau ? x.message : 'Cette partie n\'existe plus'); peindreReglages(); } }
 $('revenir').onclick = () => retrouver(true); $('partir').onclick = async () => { await quitter(); table = false; souci(''); accueil(); };
 $('demarrer').onclick = () => { $('demarrer').disabled = true; agir('demarrer').catch(x => souci(x.message)).finally(() => { $('demarrer').disabled = false; }); };
 const places = d => agir('nombre', { n: L.vue.n + d * (L.vue.equipe ? 2 : 1) }).catch(x => souci(x.message)); $('moins2').onclick = () => places(-1); $('plus2').onclick = () => places(1);
@@ -443,7 +444,7 @@ async function demarrer(d) {
   const sauve = d?.e?.ligne ? null : d?.e || lire('partie', null); if (sauve?.v === 3 && sauve.gagnant < 0 && sauve.j?.length === sauve.n && sauve.L === sauve.n * REGLES.casesParJoueur) e = sauve;
   const lien = disponible && new URLSearchParams(location.search).get('p')?.toUpperCase(); if (lien && /^[A-Z]{5}$/.test(lien)) { reg.ligne = true; $('code').value = lien; history.replaceState(null, '', location.pathname); } const invite = disponible && new URLSearchParams(location.search).get('g')?.toUpperCase(); if (invite && /^[A-Z]{6}$/.test(invite)) { reg.ligne = true; history.replaceState(null, '', location.pathname); } if (!disponible) reg.ligne = false;
   S.habiller(habits()); S.choisirBiome(reg.biome); S.vitesse(VITESSES[reg.vitesse][1]); S.vue(reg.dessus); activer(reg.son); choisirAmbiance(reg.biome); peindreReglages(); addEventListener('resize', mesurer);
-  if (d?.enJeu && e && !e.ligne) lancer(e); else accueil(); if (reg.ligne && L.session && (!lien || lien === L.session.code)) retrouver(true); await attente(80); $('voile').classList.add('clair'); if (invite && reg.ligne) amis.ouvrir(invite); else if (premiere && !lien && !enJeu) $('bienvenue').hidden = false;
+  if (d?.enJeu && e && !e.ligne) lancer(e); else accueil(); if (L.session?.fini && Date.now() - L.session.fini > 3 * 36e5) oublier(); if (reg.ligne && L.session && (!lien || lien === L.session.code)) retrouver(true, true); else if (reg.ligne) peindreReglages(); await attente(80); $('voile').classList.add('clair'); if (invite && reg.ligne) amis.ouvrir(invite); else if (premiere && !lien && !enJeu) $('bienvenue').hidden = false;
 }
 if ('serviceWorker' in navigator && document.querySelector('link[rel=manifest]')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 window.claude?.hot?.snapshot?.(() => ({ e, enJeu }));
