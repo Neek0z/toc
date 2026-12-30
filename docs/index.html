@@ -63,7 +63,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
   <div id="titre"><h1>Toc</h1><p id="mot"></p><div id="edition"><button id="maj" hidden>Mettre à jour</button><button id="apprendre">Apprendre</button><span id="version"></span></div></div>
   <div id="choix">
     <div id="biomes" role="group" aria-label="Biome"></div>
-    <div class="seg" id="mode" role="group" aria-label="Façon de jouer"><button id="solo">Solo</button><button id="ensemble">Un téléphone</button><button id="distance">En ligne</button></div>
+    <div class="seg" id="mode" role="group" aria-label="Façon de jouer"><button id="solo">Solo</button><button id="ensemble"></button><button id="distance">En ligne</button></div>
     <div class="rang local"><button class="option" id="duo" aria-pressed="false">Équipes de 2</button><div class="nb"><button id="moins" aria-label="Un joueur de moins">−</button><span id="nb"></span><button id="plus" aria-label="Un joueur de plus">+</button></div></div>
     <button type="button" class="local lien ouvre-fou" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 18l-1-11 6 5 3-8 3 8 6-5-1 11zM4 21h16"/></svg><span>Toc fou</span></button>
     <div id="equipe" class="local" role="group" aria-label="Prénoms et pions"></div>
@@ -94,7 +94,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 #joueurs em{font:600 13px/1.1 Figtree,system-ui,sans-serif;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#joueurs span{display:flex;align-items:center;gap:4px}
 #joueurs i{width:13px;height:13px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fffb,transparent 42%),var(--c);box-shadow:0 0 0 1px #fff6}
 #joueurs li.actif{background:var(--texte);color:var(--sur)}
-#joueurs.serre span{flex-direction:column;gap:1px}
+#joueurs.serre em{display:none}#joueurs.serre span{flex-direction:column;gap:1px}
 #partie footer{position:fixed;inset:auto 0 0;padding:0 12px calc(6px + env(safe-area-inset-bottom));display:grid;justify-items:center;gap:8px;pointer-events:none}
 #partie footer>*{pointer-events:auto}
 #fil{display:grid;justify-items:center;align-content:end;gap:5px;height:76px;width:auto!important;max-width:100%;cursor:pointer}
@@ -134,10 +134,10 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
 #fou h3{margin:12px 0 0;font:400 21px/1.1 Caprasimo,Georgia,serif;color:var(--accent)}#fou-corps{display:grid;gap:10px}#fou-tete{position:sticky;top:-20px;margin:-20px -20px 0;padding:16px 20px 12px;z-index:1;background:linear-gradient(var(--panneau),var(--panneau)),var(--nuit)}#fou-fini{flex:none;height:44px}.deux{gap:12px;padding:4px 0;align-items:center}.deux .trait{width:42px;height:42px;flex:none}.deux span{flex:1}.deux b,.deux small{display:block}.deux b{font-weight:700;line-height:1.2}.deux small{font-size:14px;font-weight:500;line-height:1.3;opacity:.85}.deux:disabled{opacity:1;cursor:default}#fou .seg button:disabled{opacity:1}
 .moitie{display:grid;grid-template-columns:1fr 1fr;gap:8px}.moitie .lien{padding:0 10px;font-size:15px}.ouvre-fou[aria-pressed=true]{background:var(--accent);color:var(--sur)}.ouvre-fou[aria-pressed=true] svg{stroke:var(--sur)}
 #jeter,#aide{height:38px;border-radius:19px;background:var(--accent);color:var(--sur);font-weight:700;padding:0 16px;flex:none}
-#main{position:relative;height:158px;width:100%;max-width:470px}
-.carte{position:absolute;bottom:16px;left:50%;width:76px;height:118px;margin-left:-38px;border-radius:11px;background:var(--carte);color:var(--noir);box-shadow:0 5px 14px #0008,inset 0 0 0 2px var(--bord);transform:translateX(var(--x)) translateY(var(--y)) rotate(var(--r));transform-origin:50% 100%;transition:transform .2s,filter .2s;display:grid;justify-items:center;align-content:space-between;padding:9px 2px 8px}
-.carte.r{color:var(--rouge)}.carte b{font:400 34px/1 Caprasimo,Georgia,serif}.carte svg{width:30px;height:30px;fill:currentColor}
-.carte small{font-size:13px;font-weight:600;color:var(--petit);line-height:1.050;letter-spacing:-.01em}
+#main{position:relative;height:calc(158px*var(--k,1));width:100%;max-width:calc(470px*var(--k,1))}
+.carte{--l:calc(76px*var(--k,1));position:absolute;bottom:calc(16px*var(--k,1));left:50%;width:var(--l);height:calc(118px*var(--k,1));margin-left:calc(var(--l)/-2);border-radius:calc(11px*var(--k,1));background:var(--carte);color:var(--noir);box-shadow:0 5px 14px #0008,inset 0 0 0 2px var(--bord);transform:translateX(var(--x)) translateY(var(--y)) rotate(var(--r));transform-origin:50% 100%;transition:transform .2s,filter .2s;display:grid;justify-items:center;align-content:space-between;padding:9px 2px 8px}
+.carte.r{color:var(--rouge)}.carte b{font:400 calc(34px*var(--k,1))/1 Caprasimo,Georgia,serif}.carte svg{width:calc(30px*var(--k,1));height:calc(30px*var(--k,1));fill:currentColor}
+.carte small{font-size:calc(13px*var(--k,1));font-weight:600;color:var(--petit);line-height:1.050;letter-spacing:-.01em}
 #main.attend .carte{transform:translateX(var(--x)) translateY(calc(var(--y) + 26px)) rotate(var(--r));filter:brightness(.72)}
 .carte.non{filter:brightness(.5)}#main .carte.choisie{transform:translateX(var(--x)) translateY(calc(var(--y) - 20px));box-shadow:0 0 0 3px var(--texte),0 12px 22px #000a;z-index:2}
 @media(min-aspect-ratio:1/1) and (max-height:560px){#partie header{left:50%}#partie footer{left:50%}#coach{min-height:132px;padding-top:4px;gap:0}#coach p{font-size:15px}#coach-suite{height:40px}#compter{top:12px}#reagir{top:12px;right:52%}#donne{top:16px;left:25%;max-width:calc(50vw - 136px)}#palette{top:64px;right:52%;max-height:calc(100dvh - 76px)}#mesure{top:12px;right:52%}#accueil{align-items:flex-end}#accueil>*{width:52%}#titre{position:fixed;left:0;top:0;width:48%}#choix{margin-top:auto;border-radius:26px 0 0 0}}
@@ -178,17 +178,19 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
   <button class="option" id="suivre" aria-pressed="false">Suivre l'action de près</button>
   <button class="option" id="ralenti" aria-pressed="true">Ralenti quand un pion est mangé</button>
   <button class="option" id="son" aria-pressed="true">Son</button>
+  <button class="option" id="plein" aria-pressed="false" hidden>Plein écran</button>
+  <p id="clavier" hidden><kbd>1</kbd> à <kbd>5</kbd> choisir une carte, <kbd>Entrée</kbd> la jouer s'il n'y a qu'un coup possible, <kbd>Échap</kbd> annuler, <kbd>C</kbd> compter, <kbd>V</kbd> vue de dessus. Molette pour zoomer, double clic pour recentrer.</p>
   <button class="creux" id="voir">Historique de la partie</button>
   <div class="rang"><button class="creux" id="quitter">Changer de biome</button><button class="gros" id="neuf">Recommencer</button></div>
 </div></div>
 <div class="feuille" id="fiche" role="dialog" aria-labelledby="titre-fiche" hidden><div>
   <div class="rang"><button class="rond" id="avant" aria-label="Joueur précédent"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="titre-fiche"></h2><button class="rond" id="apres" aria-label="Joueur suivant"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
   <input id="nom" maxlength="12" autocomplete="off" aria-label="Prénom" placeholder="Prénom">
-  <div class="seg" id="qui" role="group" aria-label="Qui joue ?"><button id="humain">Joue sur ce téléphone</button><button id="auto">Automatique</button></div>
+  <div class="seg" id="qui" role="group" aria-label="Qui joue ?"><button id="humain"></button><button id="auto">Automatique</button></div>
   <div id="formes" role="group" aria-label="Choix du pion"></div>
   <button class="gros" id="valider">Valider</button>
 </div></div>
-<div class="feuille" id="passe" role="dialog" aria-label="Passe le téléphone" hidden><div><p>Passe le téléphone à</p><img id="passe-img" alt=""><h2 id="passe-nom"></h2><ul id="recap" aria-label="Depuis ton dernier tour"></ul><button class="gros" id="pret"></button></div></div>
+<div class="feuille" id="passe" role="dialog" aria-label="Joueur suivant" hidden><div><p id="passe-mot"></p><img id="passe-img" alt=""><h2 id="passe-nom"></h2><ul id="recap" aria-label="Depuis ton dernier tour"></ul><button class="gros" id="pret"></button></div></div>
 <div class="feuille" id="journal" role="dialog" aria-label="Historique" hidden><div><div class="rang"><h2>Historique</h2><button class="rond" id="clore" aria-label="Fermer l'historique"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><ul id="liste"></ul></div></div>
 <div class="feuille" id="fin" role="dialog" aria-label="Fin de partie" hidden><div><h2 id="gagnant"></h2><ul id="bilan"></ul><p id="suite" hidden></p><button class="creux" id="fin-scores" hidden>Voir le classement</button><div class="rang"><button class="creux" id="fin-accueil">Accueil</button><button class="gros" id="rejouer">Rejouer</button></div></div></div>
 <div id="evenement" role="alert" hidden></div>
@@ -204,6 +206,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
   <div id="amis-ajout" hidden><form id="amis-creer"><input id="amis-nom" class="champ" maxlength="24" autocomplete="off" placeholder="Nom du groupe" aria-label="Nom du groupe"><button class="gros">Créer</button></form>
     <form id="amis-joindre"><input id="amis-code" class="champ lettres" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Code du groupe"><button class="creux">Rejoindre</button></form><button class="creux" id="amis-retour">Retour au classement</button></div>
 </div></div>
+<link rel="stylesheet" href="grand.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
 <script type="module" src="app.js"></script>
 </body></html>

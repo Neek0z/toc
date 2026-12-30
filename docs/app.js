@@ -12,9 +12,10 @@ import { moments } from './bilan.js';
 import * as amis from './amis.js';
 import { dessin, nomPiege } from './fou.js';
 import { ETAPES, RETENIR, FAUSSES, depart, coupAdverse } from './guide.js';
+import { large, SOURIS, PETIT, MOTS, geste } from './ecran.js';
 import { reveiller, jouerSon, activer, choisirAmbiance } from './sons.js';
 const $ = i => document.getElementById(i), attente = ms => new Promise(r => setTimeout(r, ms));
-$('version').textContent = 'Version ' + EDITION;
+$('version').textContent = 'Version ' + EDITION; $('ensemble').textContent = MOTS.ensemble; $('humain').textContent = MOTS.ici; $('passe-mot').textContent = MOTS.passe;
 // Bouton « Mettre à jour » : vérifié au lancement, au retour dans le jeu, puis toutes les 5 minutes
 let verifie = 0; const verifierVersion = async () => { if (document.hidden || !$('maj').hidden || Date.now() - verifie < 15000) return; verifie = Date.now(); if (await nouvelleVersion()) $('maj').hidden = false; };
 $('maj').onclick = async () => { const b = $('maj'); b.disabled = true; b.textContent = 'Un instant…'; try { await mettreAJour(); } catch { b.disabled = false; b.textContent = 'Réessayer'; } };
@@ -74,9 +75,10 @@ $('avant').onclick = () => ouvrirFiche((fiche + reg.n - 1) % reg.n); $('apres').
 // --- messages : ce que chacun vient de faire
 const journal = [], cEst = j => j === moi && !plusieurs(), de = j => /^[aeiouyhàâéèêëîïôöûü]/i.test(nomDe(j)) ? "d'" + nomDe(j) : 'de ' + nomDe(j);
 const dit = (j, il, tu) => cEst(j) ? 'Tu ' + tu : nomDe(j) + ' ' + il, pionDe = j => cEst(j) ? 'ton pion' : 'un pion ' + de(j), pieuDe = (p, moi) => p.j === moi ? (cEst(moi) ? 'ton pieu' : 'son propre pieu') : cEst(p.j) ? 'ton pieu' : 'le pieu ' + de(p.j);
+const elaguer = () => { const f = $('fil'); while (f.children.length > (large() ? 30 : 2)) f.firstChild.remove(); }; // le panneau des grands écrans garde les derniers messages
 function annoncer(j, texte, fort) {
   total++; journal.unshift({ j, texte }); journal.length = Math.min(60, journal.length); const f = $('fil'), x = document.createElement('p'); if (fort) x.className = 'fort'; if (j >= 0) { const i = new Image(); i.src = S.apercu(j); i.alt = ''; x.append(i); }
-  x.append(Object.assign(document.createElement('span'), { textContent: texte })); f.append(x); while (f.children.length > 2) f.firstChild.remove();
+  x.append(Object.assign(document.createElement('span'), { textContent: texte })); f.append(x); elaguer();
 }
 function raconter(j, c, carte, posees, par, prise) {
   if (!c) {
@@ -113,7 +115,7 @@ const ouvrirJournal = () => { $('liste').innerHTML = journal.map(x => `<li>${x.j
 $('fil').onclick = $('voir').onclick = ouvrirJournal; $('clore').onclick = () => { $('journal').hidden = true; }; $('journal').addEventListener('click', ev => { if (ev.target.id === 'journal') $('journal').hidden = true; });
 
 // --- écrans
-const mesurer = () => { const cote = matchMedia('(min-aspect-ratio:1/1) and (max-height:560px)').matches, h = x => document.querySelector(x).getBoundingClientRect(); S.taille(enJeu ? cote ? { h: 0, b: 0, d: innerWidth / 2 } : { h: h('#partie header').height + (guide ? 0 : 34), b: h('#partie footer').height, d: 0 } : cote ? { h: 0, b: 0, d: innerWidth * .52 } : { h: h('#titre').height - 14, b: h('#choix').height, d: 0 }); };
+const mesurer = () => { const cote = matchMedia('(min-aspect-ratio:1/1) and (max-height:560px)').matches, h = x => document.querySelector(x).getBoundingClientRect(); S.taille(large() ? { h: enJeu ? 14 : 64, b: 14, d: h(enJeu ? '#partie' : '#choix').width } : enJeu ? cote ? { h: 0, b: 0, d: innerWidth / 2 } : { h: h('#partie header').height + (guide ? 0 : 34), b: h('#partie footer').height, d: 0 } : cote ? { h: 0, b: 0, d: innerWidth * .52 } : { h: h('#titre').height - 14, b: innerHeight - h('#choix').top, d: 0 }); };
 function ecran(jeu) { outil(false); palette(false); cinema(false); enJeu = jeu; $('accueil').hidden = jeu; $('partie').hidden = !jeu; $('menu').hidden = $('fin').hidden = $('fiche').hidden = $('journal').hidden = $('passe').hidden = $('evenement').hidden = $('infos').hidden = $('fou').hidden = true; $('fil').textContent = ''; S.mode(!jeu); mesurer(); veiller(jeu); $('neuf').textContent = table ? 'Quitter la partie' : 'Recommencer'; $('reagir').hidden = plusieurs(); }
 let veille = null; async function veiller(v) { try { if (v && !veille) { veille = await navigator.wakeLock?.request('screen'); veille?.addEventListener('release', () => { veille = null; }); } else if (!v) { await veille?.release(); veille = null; } } catch { veille = null; } } // l'écran reste allumé pendant la partie
 document.addEventListener('visibilitychange', () => { if (!document.hidden && enJeu) veiller(true); });
@@ -126,10 +128,22 @@ $('ouvrir').onclick = () => { $('neuf').textContent = table ? 'Quitter la partie
 $('quitter').onclick = $('fin-accueil').onclick = accueil; const encore = () => lancer(Object.assign(nouvelle(e.n, REGLES.departLance, e.equipe, e.fou), { h: e.h }));
 $('rejouer').onclick = () => { if (guide) { accueil(); return lancer(neuve()); } if (!table) return encore(); $('fin').hidden = true; agir('rejouer').catch(x => { $('fin').hidden = false; dire(x.message); }); };
 $('neuf').onclick = () => { if (!table) return encore(); if ($('neuf').textContent !== 'Vraiment ?') { $('neuf').textContent = 'Vraiment ?'; return; } quitter(); accueil(); };
-addEventListener('keydown', ev => { if (ev.key === 'Escape') { $('menu').hidden = $('journal').hidden = true; if (!$('fiche').hidden) fermerFiche(); } });
+addEventListener('keydown', ev => {
+  const ouvert = [...document.querySelectorAll('.feuille')].find(x => !x.hidden), k = ev.key;
+  if (k === 'Escape') { if (!$('palette').hidden) return palette(false); if (regle) return outil(false); if (ouvert) { $('menu').hidden = $('journal').hidden = $('infos').hidden = $('fou').hidden = true; if (!$('fiche').hidden) fermerFiche(); return; } return $('options').hidden ? reposer() : [...$('options').children].find(b => b.textContent === 'Annuler')?.click(); }
+  if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat || !enJeu || ev.target.matches?.('input')) return;
+  if (k === 'Enter' && prendre) return prendre(); if (k === 'Enter' && !$('passe').hidden) { ev.preventDefault(); return $('pret').click(); } if (ouvert) return;
+  if (/^[1-9]$/.test(k)) { // un chiffre choisit la carte, ou le nombre de cases quand on partage un 7
+    const b = !$('options').hidden && sel?.partage && sel.pion ? [...$('options').children].find(x => x.textContent.split(' ')[0] === k) : $('main').querySelectorAll('.carte')[k - 1]; if (b) { b.click(); if (b.isConnected) b.focus({ preventScroll: true }); else $('main').querySelectorAll('.carte')[k - 1]?.focus({ preventScroll: true }); }
+  } else if (k === 'Enter' && document.activeElement === document.body) { const P = $('options').querySelectorAll('.plein'); if (P.length === 1) P[0].click(); else if (!$('jeter').hidden) $('jeter').click(); }
+  else if (/^c$/i.test(k) && !guide) outil(!regle); else if (/^v$/i.test(k)) $('dessus').click();
+});
+const reposer = () => { if (!resoudre || !sel) return; if (sel.parts.length) S.placer(e); sel = null; choix = -1; boutons(); S.montrer([]); afficher(); dire('À toi : choisis une carte'); };
+$('clavier').hidden = !SOURIS || PETIT; $('plein').hidden = PETIT || !document.fullscreenEnabled || matchMedia('(display-mode:standalone)').matches;
+$('plein').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }; document.addEventListener('fullscreenchange', () => $('plein').setAttribute('aria-pressed', !!document.fullscreenElement));
 
 // --- affichage de la partie
-const dire = t => { $('etat').textContent = t; };
+const dire = t => { $('etat').textContent = geste(t); };
 const PAQUET = '<svg class="trait" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2M4 7a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>';
 // Ce que vaut une carte, en tenant compte de l'événement de la main
 const aideDe = r => { const d = REGLES.cartes[r], f = facteur(e); if (!d.avance || f === 1) return d.aide; const n = d.avance * f, s = (n > 0 ? '+' : '−') + Math.abs(n); return d.sort ? 'Sort/' + s : d.partage ? s + ' partagé' : s; };
@@ -138,9 +152,9 @@ function afficher() {
   const D = e.donneur >= 0 && !guide; $('donne').hidden = !D; if (D) { const E = !enDonne && e.evt; $('donne').className = E ? 'evt' : ''; $('donne').innerHTML = `${E ? dessin(e.evt) : PAQUET}<p><b>${E ? FOU.evenements[e.evt].nom : sur(cEst(e.donneur) ? 'Tu distribues' : nomDe(e.donneur) + ' distribue')}</b><span>${E ? '' : 'main '}${e.donne}/${nbDonnes(e.n)}</span></p>`; }
   $('joker').hidden = !(resoudre && !sel && moi >= 0 && pouvoirs(e, moi).length);
   $('joueurs').className = e.n > 5 ? 'serre' : '';
-  $('joueurs').innerHTML = e.j.map((x, j) => { const k = x.billes.filter(p => p > e.L).length; return `<li class="${(e.phase === 'echange' ? !(e.dons?.[j]) : j === e.tour) && !enDonne && e.gagnant < 0 ? 'actif' : ''}" aria-label="${sur(nomDe(j))} : ${k} pions arrivés">${e.n < 6 ? `<em>${sur(nomDe(j))}</em>` : ''}<span><i style="--c:${JOUEURS[j].c}"></i>${e.equipe ? `<i class="ami" style="--c:${JOUEURS[partenaire(e, j)].c}"></i>` : ''}${k}${D && j === e.donneur ? '<svg class="donneur" viewBox="0 0 24 24" aria-label="distribue"><path d="M9 3h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2M4 7a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>' : ''}</span>${e.jokers?.[j] ? `<u aria-label="${e.jokers[j]} joker">${dessin('joker').repeat(e.jokers[j])}</u>` : ''}</li>`; }).join('');
+  $('joueurs').innerHTML = e.j.map((x, j) => { const k = x.billes.filter(p => p > e.L).length; return `<li class="${(e.phase === 'echange' ? !(e.dons?.[j]) : j === e.tour) && !enDonne && e.gagnant < 0 ? 'actif' : ''}" aria-label="${sur(nomDe(j))} : ${k} pions arrivés"><em>${sur(nomDe(j))}</em><span><i style="--c:${JOUEURS[j].c}"></i>${e.equipe ? `<i class="ami" style="--c:${JOUEURS[partenaire(e, j)].c}"></i>` : ''}${k}${D && j === e.donneur ? '<svg class="donneur" viewBox="0 0 24 24" aria-label="distribue"><path d="M9 3h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2M4 7a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>' : ''}</span>${e.jokers?.[j] ? `<u aria-label="${e.jokers[j]} joker">${dessin('joker').repeat(e.jokers[j])}</u>` : ''}</li>`; }).join('');
   S.mains(e.j.map(x => enDonne ? 0 : x.main.length), moi, e.evt === 'table' && !enDonne ? e.j.map(x => x.main) : null); const recues = e.recu?.[moi] || [], pleine = recues.length && e.evt === 'cadeau' || recues.length && e.j[moi].main.length === +Object.keys(REGLES.dons).find(t => REGLES.dons[t] === recues.length);
-  const m = enDonne ? [] : e.j[moi]?.main || [], k = m.length, pas = Math.min(68, (Math.min(innerWidth, 470) - 118) / Math.max(1, k - 1)); $('main').className = resoudre || don ? '' : 'attend'; $('jeter').hidden = !(resoudre && an?.jette === 'toutes');
+  const m = enDonne ? [] : e.j[moi]?.main || [], k = m.length, ech = +getComputedStyle($('main')).getPropertyValue('--k') || 1, dispo = ($('main').clientWidth || Math.min(innerWidth, 470) - 24) + 24, pas = Math.min(68 * ech, (dispo - 118 * ech) / Math.max(1, k - 1)); $('main').className = resoudre || don ? '' : 'attend'; $('jeter').hidden = !(resoudre && an?.jette === 'toutes');
   $('main').innerHTML = m.map((c, i) => { const d = i - (k - 1) / 2; return `<button class="carte ${c.s === 1 || c.s === 2 ? 'r' : ''} ${resoudre && an && !an.aucun && !an.possibles[i].length ? 'non' : ''} ${i === choix || don?.choix.has(i) ? 'choisie' : ''} ${pleine && recues.some(x => x.r === c.r && x.s === c.s) ? 'neuve' : ''} ${resoudre && guide?.carte === c.r ? 'conseil' : ''}" data-i="${i}" style="--x:${d * pas}px;--y:${d * d * 2.4}px;--r:${d * 3.4}deg" aria-label="${c.r} de ${['pique', 'cœur', 'carreau', 'trèfle'][c.s]}, ${aideDe(c.r)}"><b>${c.r}</b><svg viewBox="0 0 24 24"><path d="${SUITS[c.s]}"/></svg><small>${aideDe(c.r)}</small></button>`; }).join('');
 }
 // --- tour du joueur : carte, puis pion (deux pions pour un échange)
@@ -214,12 +228,12 @@ $('main').addEventListener('click', ev => {
 // --- outil pour compter, utilisable même quand ce n'est pas son tour
 let regle = null; const nbL = () => e.L, valeurs = [...new Map(Object.entries(REGLES.cartes).filter(([, d]) => d.avance > 0).map(([k, d]) => [d.avance, { A: 'un As', D: 'une Dame', R: 'un Roi' }[k] || 'un ' + k])).entries()];
 const combien = n => { const une = valeurs.find(([v]) => v === n); if (une) return une[1]; for (const [a, x] of valeurs) for (const [b, y] of valeurs) if (a + b === n && a >= b) return a === b ? x.replace(/^une? /, 'deux ') : `${x} et ${y}`; return `au moins ${Math.ceil(n / 13)} cartes`; };
-function outil(oui) { regle = oui ? { d: null } : null; $('compter').setAttribute('aria-pressed', !!oui); $('mesure').hidden = !oui; $('partie').classList.toggle('mesurant', !!oui); $('nouveau-depart').hidden = true; if (oui) $('mesure-texte').textContent = 'Touche un trou pour compter à partir de là'; S.compter(null); }
+function outil(oui) { regle = oui ? { d: null } : null; $('compter').setAttribute('aria-pressed', !!oui); $('mesure').hidden = !oui; $('partie').classList.toggle('mesurant', !!oui); $('nouveau-depart').hidden = true; if (oui) $('mesure-texte').textContent = geste('Touche un trou pour compter à partir de là'); S.compter(null); }
 function mesurerTrou(id) {
   const N = nbL(), devant = i => ({ id: (regle.d + i) % N, t: String(i) });
   if (regle.d === null || id === regle.d) { // départ : les numéros des cartes devant, et le recul du 4
     regle.d = id; const M = id < N ? Array.from({ length: 13 }, (_, i) => devant(i + 1)) : Array.from({ length: 3 - (id - N) % 4 }, (_, i) => ({ id: id + i + 1, t: String(i + 1) })); if (id < N) M.push({ id: (id - 4 + N) % N, t: '−4' });
-    S.compter(id, M); $('mesure-texte').textContent = 'Touche un autre trou'; $('nouveau-depart').hidden = false; return;
+    S.compter(id, M); $('mesure-texte').textContent = geste('Touche un autre trou'); $('nouveau-depart').hidden = false; return;
   }
   let n = -1; const d = regle.d, entree = j => j * REGLES.casesParJoueur; // vers un couloir : on passe par l'entrée de ce joueur
   if (id < N) n = d < N ? (id - d + N) % N : -1; else { const j = Math.floor((id - N) / 4), k = (id - N) % 4 + 1; n = d < N ? ((entree(j) - d + N) % N) + k : Math.floor((d - N) / 4) === j ? id - d : -1; }
@@ -230,13 +244,19 @@ function mesurerTrou(id) {
 }
 $('compter').onclick = () => outil(!regle); $('fin-mesure').onclick = () => outil(false); $('nouveau-depart').onclick = () => outil(true);
 let appui = null;
+// La cible sous le doigt ou la souris : le trou, ou la figurine posée dessus
+function viser(x, y) {
+  let m = null; for (const t of cibles()) for (const haut of t.pion || sel.l[0].type === 'echange' ? [0, 1.6] : [0]) { const q = S.ecran(t.j, t.b, t.p, haut), d = Math.hypot(q.x - x, q.y - y); if (d < 40 && (!m || d < m.d)) m = { d, t }; }
+  return m;
+}
+if (SOURIS) $('vue3d').addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse' && !ev.buttons) $('vue3d').style.cursor = enJeu && (prendre || (regle ? S.trouProche(ev.clientX, ev.clientY) !== null : resoudre && sel && viser(ev.clientX, ev.clientY))) ? 'pointer' : ''; });
+$('vue3d').addEventListener('dblclick', () => { if (enJeu && !regle && SOURIS) S.cadrer(); });
 $('vue3d').addEventListener('pointerdown', ev => { appui = ev.isPrimary ? { x: ev.clientX, y: ev.clientY } : null; });
 $('vue3d').addEventListener('pointerup', ev => {
   if (prendre && appui && enJeu) return prendre();
   if (regle && appui && enJeu) { if (Math.hypot(ev.clientX - appui.x, ev.clientY - appui.y) < 9) { const id = S.trouProche(ev.clientX, ev.clientY); if (id !== null) { jouerSon('carte'); mesurerTrou(id); } } return; }
   if (!appui || !resoudre || !sel || Math.hypot(ev.clientX - appui.x, ev.clientY - appui.y) > 9) return;
-  let m = null; for (const t of cibles()) { const q = S.ecran(t.j, t.b, t.p), d = Math.hypot(q.x - ev.clientX, q.y - ev.clientY); if (d < 40 && (!m || d < m.d)) m = { d, t }; }
-  if (!m) { if (sel.pion) { sel.pion = null; guider(); } return; }
+  const m = viser(ev.clientX, ev.clientY); if (!m) { if (sel.pion) { sel.pion = null; guider(); } return; }
   if (m.t.pion) prendrePion(m.t.pion); else if (m.t.part) prendrePart(m.t.part); else finir({ i: choix, c: m.t.c });
 });
 
@@ -349,7 +369,7 @@ $('infos-fermer').onclick = () => { $('infos').hidden = true; }; $('infos').addE
 // --- partie guidée : mêmes règles et mêmes gestes, mais des cartes et des adversaires écrits d'avance (guide.js)
 let guide = null;
 function finGuide() { if (!guide) return; reg.vitesse = guide.vitesse; reg.suivre = guide.suivre; e = guide.e; guide = null; $('partie').classList.remove('guide'); $('coach').hidden = true; S.vitesse(VITESSES[reg.vitesse][1]); }
-const conseiller = (i, texte, suite) => { $('coach-texte').textContent = texte; $('coach-suite').hidden = !suite; $('coach-suite').onclick = suite; $('coach-points').style.setProperty('--fait', i / ETAPES.length); $('coach-texte').classList.remove('neuf'); void $('coach-texte').offsetWidth; $('coach-texte').classList.add('neuf'); };
+const conseiller = (i, texte, suite) => { $('coach-texte').textContent = geste(texte); $('coach-suite').hidden = !suite; $('coach-suite').onclick = suite; $('coach-points').style.setProperty('--fait', i / ETAPES.length); $('coach-texte').classList.remove('neuf'); void $('coach-texte').offsetWidth; $('coach-texte').classList.add('neuf'); };
 async function apprendre() {
   finGuide(); const id = ++partie, la = () => id === partie; garder('guide', true); guide = { vitesse: reg.vitesse, suivre: reg.suivre, e, carte: null }; reg.vitesse = 1; reg.suivre = false; table = false; resoudre = null; moi = 0; vus = []; total = 0; journal.length = 0; dernierPion.length = 0; e = depart();
   $('partie').classList.add('guide'); $('coach').hidden = false; conseiller(0, ETAPES[0].texte(nomDe)); S.vitesse(1); enDonne = false; S.donneur(-1); S.pieges([]); S.habiller(habits()); S.montrer([]); S.vider(); S.construire(e.n); S.tourner(0, 0); S.placer(e); S.pioche(.8); ecran(true); afficher(); dire(''); S.cadrer(900); await attente(1000);
@@ -393,7 +413,7 @@ async function retrouver(direct, seul = false) { // seul : au lancement de l'app
 $('revenir').onclick = () => retrouver(true); $('partir').onclick = async () => { await quitter(); table = false; souci(''); accueil(); };
 $('demarrer').onclick = () => { $('demarrer').disabled = true; agir('demarrer').catch(x => souci(x.message)).finally(() => { $('demarrer').disabled = false; }); };
 const places = d => agir('nombre', { n: L.vue.n + d * (L.vue.equipe ? 2 : 1) }).catch(x => souci(x.message)); $('moins2').onclick = () => places(-1); $('plus2').onclick = () => places(1);
-$('inviter').onclick = async () => { const url = location.origin + location.pathname + '?p=' + L.vue.code, d = { title: 'Toc', text: `Rejoins ma partie de Toc, code ${L.vue.code}`, url }; try { if (navigator.share) await navigator.share(d); else { await navigator.clipboard.writeText(url); $('inviter').textContent = 'Lien copié'; setTimeout(() => { $('inviter').textContent = 'Inviter'; }, 2000); } } catch (x) { if (x.name !== 'AbortError') souci(url); } };
+$('inviter').onclick = async () => { const url = location.origin + location.pathname + '?p=' + L.vue.code, d = { title: 'Toc', text: `Rejoins ma partie de Toc, code ${L.vue.code}`, url }; try { if (navigator.share && (PETIT || !SOURIS)) await navigator.share(d); else { await navigator.clipboard.writeText(url); $('inviter').textContent = 'Lien copié'; setTimeout(() => { $('inviter').textContent = 'Inviter'; }, 2000); } } catch (x) { if (x.name !== 'AbortError') souci(url); } };
 L.surVue = v => { if (!table || enJeu) return; if (v.statut !== 'salon') return lancerEnLigne(true); S.habiller(habits()); vitrine(); peindreReglages(); mesurer(); S.cadrer(0); };
 L.surLien = p => { if (enJeu && table) $('partie').classList.toggle('perdu', p); };
 
@@ -443,7 +463,7 @@ async function demarrer(d) {
   await Promise.race([Promise.all(['400 40px Caprasimo', '600 40px Figtree', '700 40px Figtree'].map(f => document.fonts.load(f))).catch(() => {}), attente(2500)]); await attente(30);
   const sauve = d?.e?.ligne ? null : d?.e || lire('partie', null); if (sauve?.v === 3 && sauve.gagnant < 0 && sauve.j?.length === sauve.n && sauve.L === sauve.n * REGLES.casesParJoueur) e = sauve;
   const lien = disponible && new URLSearchParams(location.search).get('p')?.toUpperCase(); if (lien && /^[A-Z]{5}$/.test(lien)) { reg.ligne = true; $('code').value = lien; history.replaceState(null, '', location.pathname); } const invite = disponible && new URLSearchParams(location.search).get('g')?.toUpperCase(); if (invite && /^[A-Z]{6}$/.test(invite)) { reg.ligne = true; history.replaceState(null, '', location.pathname); } if (!disponible) reg.ligne = false;
-  S.habiller(habits()); S.choisirBiome(reg.biome); S.vitesse(VITESSES[reg.vitesse][1]); S.vue(reg.dessus); activer(reg.son); choisirAmbiance(reg.biome); peindreReglages(); addEventListener('resize', mesurer);
+  S.habiller(habits()); S.choisirBiome(reg.biome); S.vitesse(VITESSES[reg.vitesse][1]); S.vue(reg.dessus); activer(reg.son); choisirAmbiance(reg.biome); peindreReglages(); addEventListener('resize', () => { mesurer(); if (enJeu && e) { elaguer(); afficher(); } });
   if (d?.enJeu && e && !e.ligne) lancer(e); else accueil(); if (L.session?.fini && Date.now() - L.session.fini > 3 * 36e5) oublier(); if (reg.ligne && L.session && (!lien || lien === L.session.code)) retrouver(true, true); else if (reg.ligne) peindreReglages(); await attente(80); $('voile').classList.add('clair'); if (invite && reg.ligne) amis.ouvrir(invite); else if (premiere && !lien && !enJeu) $('bienvenue').hidden = false;
 }
 if ('serviceWorker' in navigator && document.querySelector('link[rel=manifest]')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

@@ -29,7 +29,7 @@ function dessinCarte(carte, { ui, dos }) {
 }
 
 export function creerScene(canvas) {
-  const rendu = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); let ratio = Math.min(devicePixelRatio, 2);
+  const rendu = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); let ratio = Math.min(devicePixelRatio, 2), frein = 2; // frein : baisse si l'appareil peine
   rendu.setPixelRatio(ratio); rendu.toneMapping = THREE.ACESFilmicToneMapping; rendu.shadowMap.enabled = true; rendu.shadowMap.type = THREE.PCFSoftShadowMap; rendu.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(36, 1, 1, 260); scene.background = new THREE.Color('#000'); scene.fog = new THREE.Fog('#000', 40, 90);
   const pm = new THREE.PMREMGenerator(rendu), soleil = new THREE.DirectionalLight('#fff', 1), ciel = new THREE.HemisphereLight('#fff', '#fff', 0); soleil.castShadow = true;
@@ -225,7 +225,7 @@ export function creerScene(canvas) {
     if (besoin > 0) besoin--; const dc = cam.position.distanceTo(ctl.target); if (bio) { scene.fog.near = dc + bio.brume[0]; scene.fog.far = dc + bio.brume[1]; bio.brumer?.(scene.fog.near, scene.fog.far); }
     const f = calme ? 0 : fx.etat.force; base.copy(cam.position); if (f) { cam.position.x += (Math.random() - .5) * f; cam.position.y += (Math.random() - .5) * f; cam.position.z += (Math.random() - .5) * f; }
     rendu.render(scene, cam); cam.position.copy(base);
-    if (actifs.size && brut < 200) { brut > 30 ? lent++ : vite++; if (lent + vite > 90) { if (lent > 45 && ratio > 1) { ratio = Math.max(1, ratio - .35); rendu.setPixelRatio(ratio); rendu.setSize(w, hh, false); fx.etat.qualite = Math.max(.45, fx.etat.qualite - .25); } lent = vite = 0; } } // s'allège si l'appareil peine
+    if (actifs.size && brut < 200) { brut > 30 ? lent++ : vite++; if (lent + vite > 90) { if (lent > 45 && ratio > 1) { ratio = frein = Math.max(1, ratio - .35); rendu.setPixelRatio(ratio); rendu.setSize(w, hh, false); fx.etat.qualite = Math.max(.45, fx.etat.qualite - .25); } lent = vite = 0; } } // s'allège si l'appareil peine
   }
   // Aperçu d'une figurine : rendue à part, puis copiée dans une petite image
   let aRefaire = false; // une seule remise à l'écran après une série d'aperçus
@@ -237,7 +237,7 @@ export function creerScene(canvas) {
   let marges = { h: 60, b: 200, d: 0 }, dessus = false, libre = false, accueil = false, w = 1, hh = 1;
   const pose = (d, el) => new THREE.Vector3(0, Math.sin(el) * d, Math.cos(el) * d);
   function cadrer(ms = 600) {
-    libre = false; if (cinema) { deface(cinema); cinema = null; } lenteur = 1; const dispo = hh - marges.h - marges.b, large = w - marges.d, el = accueil ? .66 : dessus ? 1.54 : large < dispo * 1.05 ? 1 : .8, cible = new THREE.Vector3(), test = new THREE.PerspectiveCamera(cam.fov, w / hh, 1, 200), R = accueil ? 10.1 : 10.5; let d = 15, bas = 0;
+    libre = false; if (cinema) { deface(cinema); cinema = null; } lenteur = 1; const dispo = hh - marges.h - marges.b, large = w - marges.d, el = accueil ? (marges.d ? .8 : .66) : dessus ? 1.54 : hh <= 560 ? (large < dispo * 1.05 ? 1 : .8) : Math.max(.8, Math.min(w < 700 ? 1 : 1.1, Math.asin(Math.min(1, dispo / large)))), cible = new THREE.Vector3(), test = new THREE.PerspectiveCamera(cam.fov, w / hh, 1, 200), R = accueil ? 10.1 : 10.5; let d = 15, bas = 0;
     for (; d < 78; d += .5) {
       test.position.copy(pose(d, el)); test.lookAt(cible); test.updateMatrixWorld(); let y0 = 9, y1 = -9, x = 0;
       for (let i = 0; i < 24; i++) { const q = pt(R, i * TAU / 24).project(test); x = Math.max(x, Math.abs(q.x)); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
@@ -267,7 +267,7 @@ export function creerScene(canvas) {
     anime(ms, t => { for (const [m, r] of L0) m.rotation.y = r + d * t; centre.rotation.y = c0 + d * t; }, doux, true); if (visibles) mains(); return cadrer(ms);
   }
   const suivre = (j, b, p, ms) => { const c = place(j, b, p).multiplyScalar(.8), d = cam.position.clone().sub(ctl.target).normalize().multiplyScalar(17); return viser(c.clone().add(d), c, ms * allure); };
-  function taille(m) { marges = m || marges; w = innerWidth; hh = innerHeight; rendu.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); if (n && !libre) cadrer(0); sale(); }
+  function taille(m) { const tourne = w !== innerWidth || Math.abs(hh - innerHeight) > 120; marges = m || marges; w = innerWidth; hh = innerHeight; ratio = Math.min(devicePixelRatio, frein, Math.max(1, Math.sqrt(6e6 / (w * hh)))); rendu.setPixelRatio(ratio); rendu.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); if (n && (!libre || tourne)) cadrer(0); sale(); }
   ctl.addEventListener('start', () => { libre = true; ctl.autoRotate = false; }); requestAnimationFrame(boucle);
   return { passer, pieges, teleporter, tomber, abriter, onde: (j, b, p, c) => fx.onde(place(j, b, p).setY(.12), c, 2.6, 600), tirer, garderTirees, elire, ranger, distribuer, donneur, plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
 }

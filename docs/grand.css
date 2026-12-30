@@ -1,0 +1,47 @@
+/* Tablettes et ordis. Le téléphone garde les styles de index.html ; ecran.js doit utiliser la même condition que « LARGE ». */
+@media(hover:hover) and (pointer:fine){
+  button:not(:disabled):hover{filter:brightness(1.12)}#main:not(.attend) .carte:not(.non):not(.choisie):hover{transform:translateX(var(--x)) translateY(calc(var(--y) - 12px)) rotate(var(--r));filter:none}#main .carte.non:hover{filter:brightness(.5)}#main.attend .carte:hover{filter:brightness(.72)}
+}
+/* Les deux grands formats */
+@media (min-width:700px) and (max-aspect-ratio:999/1000) and (min-height:800px),(min-width:900px) and (min-aspect-ratio:1/1) and (min-height:561px){
+  .feuille{place-items:center;padding:20px}.feuille>div{border-radius:28px;max-width:560px;max-height:calc(100dvh - 40px);padding:26px}#fin{place-items:end center}#fin>div{max-width:440px;padding:22px}#passe>div{max-width:440px}#fou-tete{top:-26px;margin:-26px -26px 0;padding:22px 26px 14px}
+  #biomes{display:grid;grid-template-columns:repeat(3,1fr);overflow:visible;margin:0;padding:0}#biomes button{min-width:0;height:52px;padding:0 4px}.nb span{white-space:nowrap}
+  #equipe,#attables{display:grid;grid-template-columns:repeat(4,1fr);margin:0;padding:0;overflow:visible}#equipe button,#attables button{max-width:none}#equipe .duo,#attables .duo{grid-column:span 2;max-width:none}
+  #amis-groupes{flex-wrap:wrap;margin:0;padding:0}#evenement>div{width:min(400px,100%)}
+}
+/* Tablette debout : la même disposition que le téléphone, à sa taille */
+@media (min-width:700px) and (max-aspect-ratio:999/1000) and (min-height:800px){
+  #partie{--k:1.42}
+  #accueil>*{max-width:660px}#titre{padding-top:calc(30px + env(safe-area-inset-top))}#titre h1{font-size:104px}#titre p{font-size:20px}#edition{top:calc(34px + env(safe-area-inset-top))}
+  #choix{padding:26px;gap:16px;border-radius:32px;margin-bottom:calc(26px + env(safe-area-inset-bottom))}#choix .gros,#choix .creux{height:60px;border-radius:30px;font-size:20px}
+  #partie header{padding-top:calc(18px + env(safe-area-inset-top))}#joueurs{max-width:640px;height:56px;border-radius:28px}#joueurs li{border-radius:25px;font-size:17px}#joueurs em{font-size:15px}.rond{width:52px;height:52px}
+  #compter,#reagir{top:calc(86px + env(safe-area-inset-top))}#compter{left:20px}#reagir{right:20px}#donne{top:calc(90px + env(safe-area-inset-top));height:42px;border-radius:21px;font-size:16px}#mesure{left:84px;right:20px;top:calc(90px + env(safe-area-inset-top))}#mesure p{font-size:17px}#palette{right:20px;top:calc(148px + env(safe-area-inset-top));width:320px}
+  #fil{height:92px}#fil p{font-size:18px;min-height:42px;border-radius:21px}#bandeau{font-size:19px;min-height:54px;border-radius:27px;padding:6px 8px 6px 20px}#options button,#jeter,#aide,#joker{height:50px;border-radius:25px;padding:0 20px}
+  #coach{max-width:660px}#coach p{font-size:20px}.etiquette{font-size:18px}
+}
+/* Ordi et tablette couchée : le plateau prend toute la hauteur, le reste va dans un panneau à droite */
+@media (min-width:900px) and (min-aspect-ratio:1/1) and (min-height:561px){
+  :root{--pan:clamp(400px,32vw,500px)}
+  #ombre{background:linear-gradient(90deg,color-mix(in srgb,var(--nuit) 24%,transparent),transparent 30%)}
+  #accueil>*{max-width:none}#titre{position:fixed;inset:0 auto auto 0;width:calc(100vw - var(--pan));padding:30px 0 0 40px}#titre h1{font-size:clamp(84px,9vw,136px)}#titre p{font-size:18px;max-width:9em}#edition{position:fixed;top:auto;bottom:28px;left:40px;right:auto;display:flex;align-items:center;gap:14px}
+  #choix{position:fixed;inset:0 0 0 auto;width:var(--pan);padding:24px;gap:14px;align-content:safe center;overflow-y:auto;border-radius:30px 0 0 30px}#choix>.local.vitesse{display:flex}
+  #partie{--k:1;position:fixed;inset:0 0 0 auto;width:var(--pan);display:flex;flex-direction:column;gap:10px;padding:16px 16px 6px;background:var(--panneau);border-radius:30px 0 0 30px}
+  #partie header{position:static;padding:0;flex-wrap:wrap;justify-content:space-between;gap:12px 8px}#partie header #joueurs{order:3;flex:0 0 100%;max-width:none;height:auto;padding:0;background:none;display:grid;gap:5px}
+  #partie .rond{background:color-mix(in srgb,var(--texte) 13%,transparent)}#partie .rond[aria-pressed=true],#partie .rond[aria-expanded=true]{background:var(--accent)}
+  #joueurs li,#joueurs.serre li{flex-direction:row;justify-content:space-between;height:40px;padding:0 14px;border-radius:14px;font-size:17px;background:color-mix(in srgb,var(--texte) 9%,transparent)}#joueurs li.actif{background:var(--texte)}#joueurs em,#joueurs.serre em{display:block;font-size:16px}#joueurs span,#joueurs.serre span{flex-direction:row;gap:7px;flex:none}#joueurs i{width:17px;height:17px}#joueurs i.ami{width:11px;height:11px;margin-left:-9px}
+  #joueurs .donneur,#joueurs.serre .donneur{position:static;width:18px;height:18px;order:-1}#joueurs u,#joueurs.serre u{position:static;flex-direction:row;margin:0 8px 0 auto}#joueurs u .trait{width:16px;height:16px}#joueurs.serre{grid-template-columns:1fr 1fr}
+  #compter,#reagir{top:16px;right:auto;left:calc(100vw - var(--pan) + 68px)}#reagir{left:calc(100vw - var(--pan) + 120px)}#palette{top:70px;right:16px;border-radius:12px;width:calc(var(--pan) - 32px);background:linear-gradient(var(--panneau),var(--panneau)),var(--nuit);box-shadow:0 12px 34px #000a}
+  #donne{position:static;translate:none;max-width:none;flex:none;justify-content:center;background:none;box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--texte) 16%,transparent)}#donne.evt{box-shadow:none}.mesurant #donne{display:flex}.mesurant #reagir{display:grid}
+  #mesure{left:20px;right:auto;top:18px;max-width:calc(100vw - var(--pan) - 40px)}
+  #partie footer{position:static;flex:1;min-height:0;padding:0;display:flex;flex-direction:column;align-items:center;gap:8px}
+  #fil{flex:1;min-height:0;height:auto;width:100%!important;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:4px;overflow:hidden;-webkit-mask:linear-gradient(transparent,#000 48px);mask:linear-gradient(transparent,#000 48px)}#fil p{flex:none;background:none;padding:2px 12px 2px 2px;opacity:.72}#fil p:first-child:nth-last-child(2){display:flex;opacity:.72}#fil p:last-child{opacity:1}#fil p.fort{background:color-mix(in srgb,var(--accent) 26%,transparent);color:inherit}#fil p.fort:last-child{background:var(--accent);color:var(--sur)}
+  #bandeau{flex:none;width:100%;border-radius:22px;background:color-mix(in srgb,var(--texte) 11%,transparent);padding:5px 12px}#etat{padding:0;text-align:center}#options{padding:0 0 6px;margin:0}
+  #main{flex:none;max-width:none}
+  #coach{max-width:none;min-height:230px}.guide footer{justify-content:flex-end}
+  #cadre{right:var(--pan)}#a-toi{left:calc((100vw - var(--pan))/2);top:46%;font-size:96px}#partie::before,#partie::after{right:var(--pan)}#partie.cinema header,#partie.cinema footer,#partie.cinema #compter,#partie.cinema #donne,#partie.cinema #reagir{opacity:1!important}
+  #evenement,#fin{right:var(--pan)}
+}
+@media (min-width:1420px) and (min-aspect-ratio:1/1) and (min-height:760px){#partie{--k:1.16}}
+@media (min-width:1600px) and (min-aspect-ratio:1/1) and (min-height:900px){#partie{--k:1.28}#bandeau{font-size:18px}#fil p{font-size:17px}}
+@media (min-width:900px) and (min-aspect-ratio:1/1) and (min-height:561px) and (max-height:719px){#joueurs{grid-template-columns:1fr 1fr}#joueurs li,#joueurs.serre li{height:36px;padding:0 10px}#titre h1{font-size:84px}#choix{gap:10px;padding:16px 20px}#coach{min-height:190px}}
+#clavier{margin:0;font-size:14px;font-weight:500;line-height:1.7;opacity:.9}#clavier kbd{font:inherit;font-weight:700;border-radius:7px;padding:2px 8px;background:color-mix(in srgb,var(--texte) 16%,transparent)}

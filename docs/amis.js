@@ -1,4 +1,5 @@
 // Scores entre amis : groupes gardés sur le téléphone, classement tenu par le serveur. Pas de compte, on est reconnu à son prénom.
+import { SOURIS, PETIT } from './ecran.js';
 import { groupe as appel } from './ligne.js';
 const $ = i => document.getElementById(i), sur = t => String(t).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`), s = n => n > 1 ? 's' : '';
 let reg, noter, change, vu = null, mode = 'classement', demande = 0, ajout = false; const recus = {};
@@ -32,7 +33,7 @@ export function installer(r, n, c) {
   $('amis-compter').onclick = () => { reg.groupe = reg.groupe === vu ? null : vu; noter(); peindre(); change(true); };
   $('amis-autre').onclick = () => { ajout = true; alerte(''); peindre(); }; $('amis-retour').onclick = () => { ajout = false; alerte(''); peindre(); };
   let retrait = 0; $('amis-retirer').onclick = () => { if (Date.now() - retrait > 4000) { retrait = Date.now(); $('amis-retirer').textContent = 'Vraiment ?'; setTimeout(() => { $('amis-retirer').textContent = 'Retirer'; }, 4000); return; } retrait = 0; $('amis-retirer').textContent = 'Retirer'; oublier(vu); ouvrir(); };
-  $('amis-inviter').onclick = async () => { const g = reg.groupes.find(x => x.code === vu), url = location.origin + location.pathname + '?g=' + g.code; try { if (navigator.share) await navigator.share({ title: 'Toc', text: `Rejoins « ${g.nom} » sur Toc, code ${g.code}`, url }); else { await navigator.clipboard.writeText(url); alerte('Lien copié. Code du groupe : ' + g.code); } } catch (x) { if (x.name !== 'AbortError') alerte('Code du groupe : ' + g.code); } };
+  $('amis-inviter').onclick = async () => { const g = reg.groupes.find(x => x.code === vu), url = location.origin + location.pathname + '?g=' + g.code; try { if (navigator.share && (PETIT || !SOURIS)) await navigator.share({ title: 'Toc', text: `Rejoins « ${g.nom} » sur Toc, code ${g.code}`, url }); else { await navigator.clipboard.writeText(url); alerte('Lien copié. Code du groupe : ' + g.code); } } catch (x) { if (x.name !== 'AbortError') alerte('Code du groupe : ' + g.code); } };
   const envoyer = async f => { alerte('Un instant…'); try { const g = await f(); retenir(g); reg.groupe = g.code; noter(); change(true); await ouvrir(g.code); } catch (x) { alerte(x.message); } };
   $('amis-creer').addEventListener('submit', ev => { ev.preventDefault(); const nom = $('amis-nom').value.trim(); if (!nom) return alerte('Donne un nom au groupe'); $('amis-nom').blur(); envoyer(async () => { const g = (await appel('groupe-creer', { nom })).groupe; $('amis-nom').value = ''; return g; }); });
   $('amis-code').addEventListener('input', () => { $('amis-code').value = $('amis-code').value.toUpperCase().replace(/[^A-Z]/g, ''); });
