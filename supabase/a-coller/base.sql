@@ -54,3 +54,7 @@ alter table public.toc_parties add column if not exists grand boolean not null d
 alter table public.toc_parties add column if not exists mode text not null default 'classique';
 alter table public.toc_resultats add column if not exists mode text not null default 'classique';
 update public.toc_resultats set mode = 'fou' where fou and mode = 'classique';
+
+-- Réglages de la table (règles changées, force des robots, victoires à atteindre) et soirée en cours
+alter table public.toc_parties add column if not exists options jsonb;
+alter table public.toc_parties add column if not exists soiree jsonb;

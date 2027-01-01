@@ -3,7 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 // supabase/functions/toc/regles.js
-var VERSION = 10;
+var VERSION = 11;
 var REGLES = {
   casesParJoueur: 16,
   // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
@@ -19,29 +19,10 @@ var REGLES = {
   // cartes par joueur ; à 4 joueurs, un paquet fait 5 + 4 + 4
   paquets: (n) => n > 4 ? 2 : 1,
   // 2 jeux de 52 cartes à partir de 5 joueurs
-  passerLesAutres: false,
-  // on ne passe jamais au-dessus d'une bille adverse
-  passerSesBilles: false,
-  // ni au-dessus d'un de ses propres pions
-  plusieursTours: true,
-  // devant son couloir, on peut rentrer ou repartir pour un tour
   dons: { 5: 2, 4: 1 },
   // en équipe : cartes échangées avec son partenaire selon la taille de la main
   aiderPartenaire: true,
   // en équipe : ses 4 pions rentrés, on joue ceux de son partenaire
-  pieuEnRevenant: false,
-  // un pion est un pieu quand il sort, pas quand il revient sur son trou de départ
-  rentrerEnReculant: true,
-  // en reculant jusqu'à son trou de départ, on peut continuer dans son couloir
-  finirAvecSept: true,
-  // si une partie du 7 suffit à gagner, le reste est perdu
-  valetEntreAdverses: true,
-  // le Valet peut aussi permuter deux pions adverses entre eux
-  valetMemeCouleur: true,
-  // et deux pions de la même couleur, les siens compris
-  // Sans coup possible : bloqué par un pieu, on jette une carte par tour ; sinon on jette toute sa main
-  bloqueParPieu: "une",
-  bloqueSansPieu: "toutes",
   // sort : fait sortir une bille ; avance : nombre de cases (négatif = recule) ; echange : permute deux pions de la piste, sauf les pieux adverses ;
   // autres : la carte peut aussi faire bouger le pion d'un autre joueur, sauf un pieu
   cartes: {
@@ -60,6 +41,35 @@ var REGLES = {
     R: { sort: true, avance: 13, aide: "Sort / 13" }
   }
 };
+var TOUS = ["classique", "fou", "chute", "ensemble"];
+var OPTIONS = {
+  sept: { nom: "Le 7", groupe: "Les cartes", modes: TOUS, choix: { partage: ["Se partage", "Tu répartis les 7 cases entre tes pions."], simple: ["Avance de 7", "Un seul pion avance de 7."] } },
+  finir: { nom: "Finir avec un 7", groupe: "Les cartes", si: ["sept", "partage"], choix: { libre: ["Le reste est perdu", "Si 3 cases suffisent pour gagner, tu gagnes."], exact: ["Compte juste", "Il faut pouvoir jouer les 7 cases."] } },
+  cinq: { nom: "Le 5", groupe: "Les cartes", modes: TOUS, choix: { choix: ["Au choix", "Ton pion ou celui d'un autre avance de 5."], autres: ["Les autres", "Il ne fait avancer que le pion d'un autre."], simple: ["Pour soi", "Ton pion avance de 5."] } },
+  quatre: { nom: "Le 4", groupe: "Les cartes", modes: TOUS, choix: { recule: ["Recule", "Ton pion recule de 4."], avance: ["Avance", "Ton pion avance de 4."] } },
+  valet: { nom: "Le Valet", groupe: "Les cartes", modes: TOUS, choix: { tous: ["N'importe lesquels", "Il échange deux pions, même si aucun n'est à toi."], mien: ["Avec un des miens", "Il échange un de tes pions avec celui d'un autre."] } },
+  roi: { nom: "Le Roi", groupe: "Les cartes", choix: { treize: ["Sort ou 13", "Il sort un pion ou avance de 13."], sort: ["Sort seulement", "Il ne sert qu'à sortir un pion."] } },
+  pieu: { nom: "Le pieu", groupe: "Les pions", choix: { sortie: ["En sortant", "Un pion qui vient de sortir bloque tout le monde."], toujours: ["Aussi au retour", "Un pion qui revient sur son départ redevient un pieu."], aucun: ["Jamais", "Aucun pion n'est à l'abri sur la piste."] } },
+  doubler: { nom: "Passer par-dessus", groupe: "Les pions", choix: { non: ["Personne", "On ne dépasse aucun pion."], siens: ["Les siens", "On dépasse ses propres pions."], tous: ["Tous", "On dépasse tout le monde, sauf un pieu."] } },
+  reculons: { nom: "Rentrer en reculant", groupe: "Les pions", choix: { oui: ["Oui", "En reculant jusqu'à ton départ, tu peux continuer dans ton couloir."], non: ["Non", "On ne rentre qu'en avançant."] } },
+  tours: { nom: "Refaire un tour", groupe: "Les pions", choix: { oui: ["Autorisé", "Devant ton couloir, tu peux rentrer ou repartir."], non: ["Interdit", "Devant ton couloir, tu dois rentrer."] } },
+  depart: { nom: "Au départ", groupe: "Les pions", choix: { reserve: ["Tout en réserve", "Il faut un As ou un Roi pour sortir."], un: ["Un pion sorti", "Chacun commence avec un pion en jeu : ça démarre plus vite."] } },
+  bloque: { nom: "Aucun coup possible", groupe: "La main", modes: ["classique", "fou"], choix: { mixte: ["Selon le blocage", "Derrière un pieu, tu jettes une carte. Sinon, toute ta main."], une: ["Une carte", "Tu jettes une carte et tu gardes les autres."], tout: ["Toute la main", "Tu jettes toutes tes cartes."] } },
+  echange: { nom: "Échange entre partenaires", groupe: "La main", choix: { oui: ["Oui", "En équipe, on s'échange des cartes à chaque main."], non: ["Non", "Chacun garde ses cartes."] } }
+};
+for (const o of Object.values(OPTIONS)) {
+  o.defaut = Object.keys(o.choix)[0];
+  o.modes ??= TOUS.filter((m) => m !== "chute");
+}
+var opt = (e, k) => e?.regles?.[k] ?? OPTIONS[k].defaut;
+var reglesPropres = (x) => {
+  const L = Object.keys(OPTIONS).filter((k) => x && typeof x === "object" && typeof x[k] === "string" && Object.hasOwn(OPTIONS[k].choix, x[k]) && x[k] !== OPTIONS[k].defaut);
+  return L.length ? Object.fromEntries(L.map((k) => [k, x[k]])) : null;
+};
+var AUTRES_CARTES = { "7simple": { avance: 7, aide: "+7" }, "5autres": { avance: 5, autres: true, aide: "Un autre" }, "5simple": { avance: 5, aide: "+5" }, "4avance": { avance: 4, aide: "+4" }, Rsort: { sort: true, aide: "Sort" } };
+var NOM = { 7: "sept", 5: "cinq", 4: "quatre", R: "roi" };
+var carte = (e, r) => NOM[r] && !(r === "R" && e?.mode === "chute") && AUTRES_CARTES[r + opt(e, NOM[r])] || REGLES.cartes[r];
+var NIVEAUX = { facile: ["Facile", "Ils jouent un peu au hasard et ratent des occasions."], normal: ["Normal", "Ils avancent et mangent dès qu'ils peuvent."], difficile: ["Difficile", "Ils gardent leurs bonnes cartes, évitent le danger et visent celui qui mène."] };
 var FOU = {
   evenements: {
     arriere: { nom: "Marche arrière", texte: "Toutes les cartes reculent, sauf le 4 qui avance. On rentre au couloir à reculons." },
@@ -112,12 +122,15 @@ function melanger(t) {
 var equipePossible = (n) => n >= 4 && n % 2 === 0;
 var siege = (n, bras, j) => n === 2 && bras === 4 ? j * 2 : j;
 var entree = (e, j) => e.mode === "chute" ? j * e.L / e.n : siege(e.n, e.L / C, j) * C;
-function nouvelle(n, lancee = false, equipe = false, fou = null, grand = false, mode = "classique") {
+function nouvelle(n, lancee = false, equipe = false, fou = null, grand = false, mode = "classique", plus = {}) {
   if (!(mode in MODES)) mode = "classique";
   if (mode === "classique" && fouPropre(fou)) mode = "fou";
-  const L = mode === "chute" ? CHUTE.trous(n) : (grand ? Math.max(n, REGLES.brasMin) : n) * C, e = { v: 3, n, L, mode, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, fou: mode === "fou" ? fouPropre(fou) : null, tombes: [], tremble: [], dernier: null, plans: null, file: null, evt: null, pieges: [], jokers: Array(n).fill(0), perdus: Array(n).fill(null), bis: -1, j: Array.from({ length: n }, () => ({ billes: Array(REGLES.billes).fill(-1), abris: Array(REGLES.billes).fill(false), main: [] })) };
+  const L = mode === "chute" ? CHUTE.trous(n) : (grand ? Math.max(n, REGLES.brasMin) : n) * C, e = { v: 3, n, L, mode, regles: reglesPropres(plus?.regles), niveau: Object.hasOwn(NIVEAUX, plus?.niveau ?? "") ? plus.niveau : "normal", tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, fou: mode === "fou" ? fouPropre(fou) : null, tombes: [], tremble: [], dernier: null, plans: null, file: null, evt: null, pieges: [], jokers: Array(n).fill(0), perdus: Array(n).fill(null), bis: -1, j: Array.from({ length: n }, () => ({ billes: Array(REGLES.billes).fill(-1), abris: Array(REGLES.billes).fill(false), main: [] })) };
   if (mode === "chute") e.j.forEach((x, j) => {
     x.billes = CHUTE.depart.map((d) => relative(e, j, (entree(e, j) + d + L) % L));
+  });
+  else if (opt(e, "depart") === "un" && !lancee) e.j.forEach((x) => {
+    x.billes[0] = 0;
   });
   else if (lancee) for (let j = 0; j < n; j++) {
     e.j[j].billes[0] = 0;
@@ -175,7 +188,7 @@ function distribuer(e) {
     e.evt = evenement(e);
     if (neuf) e.pieges = poserPieges(e);
   }
-  if (e.equipe && e.mode !== "chute" || e.evt === "cadeau") {
+  if (echangeDu(e)) {
     e.phase = "echange";
     e.dons = Array(e.n).fill(null);
   } else if (e.mode === "ensemble") ouvrirPlans(e);
@@ -242,16 +255,16 @@ function planifier(e, j, i, c) {
   e.tour = e.file[0].j;
   return true;
 }
-function retrouver(e, j, { carte, c }) {
-  const L = coups(e, j, carte);
+function retrouver(e, j, { carte: carte2, c }) {
+  const L = coups(e, j, carte2);
   if (c.type === "echange") return L.find((x) => x.type === "echange" && [x.de, x.cible].map((y) => y.j + "-" + y.b).sort().join() === [c.de, c.cible].map((y) => y.j + "-" + y.b).sort().join()) || null;
   const M = L.filter((x) => x.type === c.type && x.parts.length === c.parts.length && x.parts.every((a, k) => a.q === c.parts[k].q && a.b === c.parts[k].b && a.n === c.parts[k].n)), rentre2 = (x, k) => x.parts[k].chemin.at(-1) > e.L;
   return M.find((x) => x.parts.every((_, k) => rentre2(x, k) === rentre2(c, k))) || null;
 }
 function executer(e) {
-  const p = e.file.shift(), { j, carte } = p, m = e.j[j].main, c = p.c && retrouver(e, j, p);
+  const p = e.file.shift(), { j, carte: carte2 } = p, m = e.j[j].main, c = p.c && retrouver(e, j, p);
   m.splice(p.i, 1);
-  compter(e, j, [carte], c);
+  compter(e, j, [carte2], c);
   if (p.c && !c && e.bilan.rates) e.bilan.rates[j]++;
   if (c) {
     bouger(e, j, c);
@@ -262,7 +275,7 @@ function executer(e) {
     else if (e.j.every((x) => !x.main.length)) distribuer(e);
     else ouvrirPlans(e);
   }
-  return { j, carte, c: c || null, voulu: c ? null : p.c };
+  return { j, carte: carte2, c: c || null, voulu: c ? null : p.c };
 }
 function fouPropre(x) {
   if (!x || typeof x !== "object") return null;
@@ -350,6 +363,7 @@ function choisirPouvoir(e, j) {
 }
 var partenaire = (e, j) => e.equipe ? (j + e.n / 2) % e.n : -1;
 var rentre = (e, j) => e.j[j].billes.every((p) => p > e.L);
+var echangeDu = (e) => e.equipe && e.mode !== "chute" && opt(e, "echange") === "oui" || e.evt === "cadeau";
 var gagne = (e, j) => e.mode === "chute" ? survivant(e) >= 0 : rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j)));
 var proprio = (e, j) => e.equipe && (e.mode === "chute" ? !enVie(e, j) : REGLES.aiderPartenaire && rentre(e, j)) ? partenaire(e, j) : j;
 var nbDons = (e) => e.evt === "cadeau" ? 1 : REGLES.dons[e.j[0].main.length] || 0;
@@ -372,7 +386,7 @@ function donner(e, j, cartes) {
 }
 var globale = (e, j, p) => (entree(e, j) + p) % e.L;
 var relative = (e, j, g) => (g - entree(e, j) + e.L) % e.L || e.L;
-var auTrone = (e, p) => p === 0 || REGLES.pieuEnRevenant && p === e.L;
+var auTrone = (e, p) => opt(e, "pieu") !== "aucun" && (p === 0 || p === e.L && opt(e, "pieu") === "toujours");
 var estPieu = (e, j, b) => {
   const p = e.j[j].billes[b];
   return e.evt !== "fragile" && (auTrone(e, p) || !!e.j[j].abris?.[b]);
@@ -385,7 +399,7 @@ function occupant(e, g) {
   return null;
 }
 function trajets(e, q, b, cases, blocages) {
-  const L = e.L, moi = e.j[q].billes, sens = Math.sign(cases), n = Math.abs(cases), out = [];
+  const L = e.L, moi = e.j[q].billes, sens = Math.sign(cases), n = Math.abs(cases), out = [], doubler = opt(e, "doubler"), recule = opt(e, "reculons") === "oui", tours = opt(e, "tours") === "oui";
   if (moi[b] < 0 || sens < 0 && moi[b] > L) return out;
   const pas = (p) => {
     let g = globale(e, q, p);
@@ -394,7 +408,7 @@ function trajets(e, q, b, cases, blocages) {
     while (e.tombes.includes(g));
     return relative(e, q, g);
   };
-  const suivants = (p) => e.mode === "chute" ? [pas(p)] : p > L ? [p + 1] : sens < 0 ? [p - 1 < 1 ? p - 1 + L : p - 1, ...p === L && REGLES.rentrerEnReculant ? [L + 1] : []] : p === L ? REGLES.plusieursTours ? [L + 1, 1] : [L + 1] : [p + 1];
+  const suivants = (p) => e.mode === "chute" ? [pas(p)] : p > L ? [p + 1] : sens < 0 ? [p - 1 < 1 ? p - 1 + L : p - 1, ...p === L && recule ? [L + 1] : []] : p === L ? tours ? [L + 1, 1] : [L + 1] : [p + 1];
   (function aller(p, k, chemin) {
     for (const s of suivants(p)) {
       let prise = null;
@@ -403,7 +417,7 @@ function trajets(e, q, b, cases, blocages) {
       } else {
         const o = occupant(e, globale(e, q, s));
         if (o && !(o.j === q && o.b === b)) {
-          const pieu = estPieu(e, o.j, o.b), a = o.j === q, passe = k < n && !pieu && (e.evt === "saute" || e.mode === "chute" || (a ? REGLES.passerSesBilles : REGLES.passerLesAutres));
+          const pieu = estPieu(e, o.j, o.b), a = o.j === q, passe = k < n && !pieu && (e.evt === "saute" || e.mode === "chute" || (a ? doubler !== "non" : doubler === "tous"));
           if (k === n && !pieu && !a) prise = o;
           else if (!passe) {
             blocages?.push({ ...o, pieu });
@@ -441,34 +455,34 @@ function partager(e, j, reste, parts, out, blocages) {
       continue;
     }
     const x = poser(copie(e), a);
-    if (REGLES.finirAvecSept && gagne(x, j)) out.push({ type: "avance", parts: [...parts, a], reste: reste - n });
+    if (opt(e, "finir") === "libre" && gagne(x, j)) out.push({ type: "avance", parts: [...parts, a], reste: reste - n });
     else partager(x, j, reste - n, [...parts, a], out);
   }
 }
-function coups(e, j, carte, blocages) {
-  const d = REGLES.cartes[carte.r], out = [], L = e.L, q = proprio(e, j), moi = e.j[q].billes;
+function coups(e, j, x, blocages) {
+  const d = carte(e, x.r), out = [], L = e.L, q = proprio(e, j), moi = e.j[q].billes;
   if (d.sort && e.mode !== "chute") {
     const b = moi.indexOf(-1), o = occupant(e, globale(e, q, 0));
     if (b >= 0 && (!o || o.j !== q && !estPieu(e, o.j, o.b))) out.push({ type: "sort", parts: [{ q, b, n: 0, chemin: [0], prise: o }] });
   }
   if (d.partage) partager(e, j, d.avance, [], out, blocages);
-  else if (d.avance) moi.forEach((_, b) => {
+  else if (d.avance && !(d.autres && opt(e, "cinq") === "autres")) moi.forEach((_, b) => {
     for (const t of trajets(e, q, b, d.avance * facteur(e), blocages)) out.push({ type: "avance", parts: [{ q, b, n: d.avance * facteur(e), ...t }] });
   });
-  if (d.autres) e.j.forEach((x, a) => {
-    if (a !== q) x.billes.forEach((p, b) => {
+  if (d.autres) e.j.forEach((x2, a) => {
+    if (a !== q) x2.billes.forEach((p, b) => {
       if (p < 0 || p > L || estPieu(e, a, b)) return;
       for (const t of trajets(e, a, b, d.avance * facteur(e))) if (a === partenaire(e, j) || t.chemin.at(-1) <= L) out.push({ type: "avance", parts: [{ q: a, b, n: d.avance * facteur(e), ...t }] });
     });
   });
   if (d.echange) {
     const P = [];
-    e.j.forEach((x, a) => x.billes.forEach((p, b) => {
+    e.j.forEach((x2, a) => x2.billes.forEach((p, b) => {
       if (p >= 0 && p <= L && (a === q || !estPieu(e, a, b))) P.push({ j: a, b, g: globale(e, a, p) });
     }));
-    P.sort((x, y) => (y.j === q) - (x.j === q));
-    P.forEach((x, i) => P.slice(i + 1).forEach((y) => {
-      if ((x.j !== y.j || REGLES.valetMemeCouleur) && (REGLES.valetEntreAdverses || x.j === q)) out.push({ type: "echange", de: { j: x.j, b: x.b }, cible: { j: y.j, b: y.b }, vers: relative(e, x.j, y.g), retour: relative(e, y.j, x.g) });
+    P.sort((x2, y) => (y.j === q) - (x2.j === q));
+    P.forEach((x2, i) => P.slice(i + 1).forEach((y) => {
+      if (opt(e, "valet") === "tous" || x2.j === q && y.j !== q) out.push({ type: "echange", de: { j: x2.j, b: x2.b }, cible: { j: y.j, b: y.b }, vers: relative(e, x2.j, y.g), retour: relative(e, y.j, x2.g) });
     }));
   }
   return out;
@@ -476,7 +490,7 @@ function coups(e, j, carte, blocages) {
 function analyser(e, j) {
   const bl = [], possibles = e.j[j].main.map((c) => coups(e, j, c, bl)), aucun = possibles.every((l) => !l.length);
   const pieu = bl.find((b) => b.pieu), par = aucun ? pieu || bl[0] || null : null;
-  return { possibles, aucun, par, jette: aucun ? e.mode === "chute" || e.mode === "ensemble" ? "une" : pieu ? REGLES.bloqueParPieu : REGLES.bloqueSansPieu : null };
+  return { possibles, aucun, par, jette: aucun ? e.mode === "chute" || e.mode === "ensemble" ? "une" : opt(e, "bloque") === "mixte" ? pieu ? "une" : "toutes" : opt(e, "bloque") === "une" ? "une" : "toutes" : null };
 }
 function bouger(e, j, c) {
   if (c.type === "echange") {
@@ -534,7 +548,7 @@ function jouer(e, j, i, c) {
   }
   return posees;
 }
-function risque(e, j, cartes) {
+function risque(e, j, cartes, peur = 1.1) {
   const ami = partenaire(e, j), P = e.j.flatMap((x, a) => x.billes.flatMap((p) => p >= 0 ? [{ a, g: globale(e, a, p) }] : [])), nous = (a) => a === j || a === ami, D = [];
   for (let g = 0; g < e.L; g++) if (!e.tombes.includes(g)) D.push(g);
   const rang = new Map(D.map((g, i) => [g, i]));
@@ -545,32 +559,108 @@ function risque(e, j, cartes) {
     if (nous(a)) {
       for (const y of P) if (!nous(y.a)) {
         const d = (rang.get(g) - rang.get(y.g) + D.length) % D.length;
-        if (d > 0 && d < 14) s -= 1.1;
+        if (d > 0 && d < 14) s -= peur;
       }
     }
   }
   return s;
+}
+function evaluer(e, j, cartes = 1) {
+  if (e.mode === "chute") return risque(e, j, cartes, 3);
+  const ami = partenaire(e, j), L = e.L, occ = new Int8Array(L).fill(-1), forces = Array(e.n).fill(0), nous = (a) => a === j || a === ami, saute = e.evt === "saute" || opt(e, "doubler") === "tous";
+  let s = 0;
+  e.j.forEach((x, a) => x.billes.forEach((p, b) => {
+    if (p >= 0 && p <= L) occ[globale(e, a, p)] = a * 4 + b;
+  }));
+  e.j.forEach((x, a) => x.billes.forEach((p, b) => {
+    if (p < 0) return;
+    if (p > L) {
+      forces[a] += 122 + 7 * (p - L);
+      return;
+    }
+    let v = 34 + 62 * p / L;
+    const d = L - p;
+    if (p && d < 13) v += 9;
+    if (!estPieu(e, a, b)) {
+      const g = globale(e, a, p);
+      let sauf = 1;
+      for (let k = 1; k < 14; k++) {
+        const o = occ[(g - k + L) % L];
+        if (o < 0) continue;
+        const q = o >> 2;
+        if (q !== a && q !== partenaire(e, a) && k !== 11) sauf *= k === 7 || k === 1 || k === 13 ? 0.8 : 0.86;
+        if (!saute) break;
+      }
+      const f = occ[(g + 4) % L];
+      if (f >= 0 && f >> 2 !== a && f >> 2 !== partenaire(e, a) && opt(e, "quatre") === "recule") sauf *= 0.9;
+      v *= sauf + (1 - sauf) * 0.15;
+    }
+    forces[a] += v;
+  }));
+  const rivaux = e.j.map((_, a) => a).filter((a) => !nous(a)), tete = Math.max(...rivaux.map((a) => forces[a] + (e.equipe ? forces[partenaire(e, a)] : 0)));
+  forces.forEach((f, a) => {
+    const total = f + (e.equipe ? forces[partenaire(e, a)] : 0);
+    s += nous(a) ? f : -f * (total >= tete - 1 ? 0.55 : 0.3) / Math.max(1, rivaux.length / 3);
+  });
+  return s;
+}
+var apresCoup = (e, j, c) => {
+  const x = copie(e);
+  x.fou = null;
+  bouger(x, j, c);
+  return x;
+};
+function gain(e, j, x, base2, cartes = 1) {
+  let m = 0;
+  for (const c of coups(e, j, x).slice(0, 90)) {
+    const y = apresCoup(e, j, c);
+    if (gagne(y, j)) return 400;
+    m = Math.max(m, evaluer(y, j, cartes) - base2);
+  }
+  return m;
+}
+function reflechir(e, j, possibles) {
+  const L = [];
+  possibles.forEach((l, i) => l.forEach((c) => {
+    const x = apresCoup(e, j, c);
+    L.push({ i, c, x, s: (gagne(x, j) ? 1e6 : evaluer(x, j, e.j[j].main.length - 1)) + Math.random() });
+  }));
+  L.sort((a, b) => b.s - a.s);
+  const reste = e.j[j].main;
+  if (L[0].s > 1e5 || reste.length < 2) return L[0];
+  const vus = /* @__PURE__ */ new Map(), T = L.filter((y) => {
+    const k = vus.get(y.i) || 0;
+    vus.set(y.i, k + 1);
+    return k < 3;
+  }).slice(0, 12);
+  for (const y of T) {
+    const G = reste.flatMap((x, i) => i === y.i ? [] : [gain(y.x, j, x, y.s, reste.length - 2)]).sort((a, b) => b - a);
+    y.s += G.reduce((t, g, k) => t + g * [0.5, 0.22, 0.1, 0.05][k], 0);
+  }
+  return T.sort((a, b) => b.s - a.s)[0];
 }
 function choisir(e, j) {
   const a = analyser(e, j), ami = partenaire(e, j);
   let m = null;
   if (a.aucun) {
     if (a.jette === "toutes") return { i: "toutes", c: null, par: a.par };
-    const v = e.j[j].main.map((x, i) => ({ i, s: (REGLES.cartes[x.r].sort ? 50 : 0) + (REGLES.cartes[x.r].echange ? 20 : 0) + Math.random() })).sort((x, y) => x.s - y.s);
+    const v = e.j[j].main.map((x, i) => ({ i, s: e.niveau === "facile" ? Math.random() : (carte(e, x.r).sort ? 50 : 0) + (carte(e, x.r).echange ? 20 : 0) + Math.random() })).sort((x, y) => x.s - y.s);
     return { i: v[0].i, c: null, par: a.par };
   }
+  if (e.niveau === "difficile") return reflechir(e, j, a.possibles);
+  const flou = e.niveau === "facile" ? 110 : 0;
   if (e.mode === "chute") {
     a.possibles.forEach((l, i) => l.forEach((c) => {
       const x = copie(e);
       bouger(x, j, c);
-      const s = risque(x, j, e.j[j].main.length - 1) + Math.random() * 3;
+      const s = risque(x, j, e.j[j].main.length - 1) + Math.random() * (flou || 3);
       if (!m || s > m.s) m = { s, i, c };
     }));
     return m;
   }
   const poids = (k) => k === j ? 1 : k === ami ? 0.8 : -0.5;
   a.possibles.forEach((l, i) => l.forEach((c) => {
-    let s = Math.random() * 4;
+    let s = Math.random() * (flou || 4);
     if (c.type === "echange") for (const [x, q] of [[c.de, c.vers], [c.cible, c.retour]]) s += (q - e.j[x.j].billes[x.b]) * 0.6 * poids(x.j);
     else for (const x of c.parts) {
       const p = e.j[x.q].billes[x.b], q = arrivee(x), y = x.effet?.prise, w = x.q === proprio(e, j) ? 1 : poids(x.q), perte = (o) => o.j === ami || o.j === j;
@@ -586,10 +676,15 @@ function choisir(e, j) {
   return m;
 }
 function choisirDon(e, j) {
-  const coince = (q) => e.j[q].billes.every((p) => p < 0 || p > e.L) && e.j[q].billes.includes(-1), m = e.j[j].main, sorties = m.filter((c) => REGLES.cartes[c.r].sort).length, aide = e.evt !== "cadeau" && coince(partenaire(e, j)) && (sorties > 1 || !coince(j));
+  const coince = (q) => e.j[q].billes.every((p) => p < 0 || p > e.L) && e.j[q].billes.includes(-1), m = e.j[j].main, sorties = m.filter((c) => carte(e, c.r).sort).length, aide = e.evt !== "cadeau" && coince(partenaire(e, j)) && (sorties > 1 || !coince(j));
   let offert = false;
+  if (e.niveau === "facile") return melanger([...m.keys()]).slice(0, nbDons(e));
+  if (e.niveau === "difficile") {
+    const b = evaluer(e, j), p = e.evt === "cadeau" ? -1 : partenaire(e, j), bp = p < 0 ? 0 : evaluer(e, p), vaut = (k, x, base2) => gain(e, k, x, base2) + (carte(e, x.r).sort ? 14 : 0);
+    return m.map((x, i) => ({ i, s: vaut(j, x, b) - (p < 0 ? 0 : vaut(p, x, bp) * 0.9) + Math.random() })).sort((x, y) => x.s - y.s).slice(0, nbDons(e)).map((x) => x.i);
+  }
   return m.map((c, i) => {
-    const d = REGLES.cartes[c.r];
+    const d = carte(e, c.r);
     let s = Math.random() * 3 + (d.sort ? 30 : d.echange ? 12 : d.partage ? 14 : Math.abs(d.avance));
     if (aide && d.sort && !offert) {
       offert = true;
@@ -597,6 +692,27 @@ function choisirDon(e, j) {
     }
     return { i, s };
   }).sort((x, y) => x.s - y.s).slice(0, nbDons(e)).map((x) => x.i);
+}
+
+// supabase/functions/toc/soiree.js
+var BUTS = [2, 3, 5];
+var butPropre = (x) => BUTS.includes(Number(x)) ? Number(x) : null;
+var camp = (s, j) => s.equipe ? j % (s.victoires.length / 2) : j;
+var ouvrir = (but, n, equipe) => ({ but, equipe: !!equipe, victoires: Array(n).fill(0), manches: [], champion: -1 });
+var enCours = (s) => !!s && s.champion < 0;
+function clore(s, e) {
+  if (!enCours(s) || e.gagnant < 0) return s;
+  const c = camp(s, e.gagnant);
+  s.victoires.forEach((_, j) => {
+    if (camp(s, j) === c) s.victoires[j]++;
+  });
+  s.manches.push({ mode: e.mode || "classique", j: e.gagnant });
+  if (s.victoires[e.gagnant] >= s.but) s.champion = e.gagnant;
+  return s;
+}
+function tirerMode(vus = []) {
+  const T = Object.keys(MODES), fois = (m) => vus.filter((x) => x === m).length, L = T.filter((m) => m !== vus.at(-1)), min = Math.min(...L.map(fois)), C2 = L.filter((m) => fois(m) === min);
+  return C2[Math.random() * C2.length | 0];
 }
 
 // supabase/functions/toc/classement.js
@@ -676,6 +792,9 @@ var nomPropre = (x, max = 12, vide2 = "Il faut un prénom") => {
 };
 var formesPropres = (x) => Object.fromEntries(Object.entries(x && typeof x === "object" ? x : {}).filter(([k, v]) => /^[a-z]{1,16}$/.test(k) && typeof v === "string" && /^[a-z]{1,16}$/.test(v)).slice(0, 12));
 var modePropre = (x) => typeof x === "string" && Object.keys(MODES).includes(x) ? x : "classique";
+var choixMode = (x) => x === "hasard" ? "hasard" : modePropre(x);
+var fouPour = (mode, x) => mode === "fou" || mode === "hasard" ? fouPropre(x) : null;
+var optionsPropres = (x) => ({ regles: reglesPropres(x?.regles), niveau: typeof x?.niveau === "string" && Object.hasOwn(NIVEAUX, x.niveau) ? x.niveau : "normal", but: butPropre(x?.but) });
 var vide = () => ({ nom: "", formes: {}, cle: null });
 var presents = (p) => p.sieges.filter((s) => s.cle).length;
 var hoteDe = (p) => {
@@ -695,7 +814,9 @@ function vue(p, moi, depuis = -1) {
     n: p.n,
     equipe: p.equipe,
     fou: p.fou ?? null,
-    mode: modePropre(p.mode),
+    mode: choixMode(p.mode),
+    options: optionsPropres(p.options),
+    soiree: p.soiree ?? null,
     grand: p.grand !== false,
     groupe: p.groupe ?? null,
     version: p.version,
@@ -703,7 +824,7 @@ function vue(p, moi, depuis = -1) {
     moi,
     hote: hoteDe(p),
     sieges: p.sieges.map((s) => ({ nom: s.nom, formes: s.formes, humain: !!s.cle, absent: !!s.absent })),
-    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, fou: e.fou ?? null, mode: e.mode ?? "classique", tombes: e.tombes ?? [], tremble: e.tremble ?? [], plans: e.plans?.map((x) => !!x) ?? null, evt: e.evt ?? null, pieges: e.pieges ?? [], jokers: e.jokers ?? null, perdus: e.perdus ?? null, bis: e.bis ?? -1, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === "fini" ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x) => ({ billes: x.billes, abris: x.abris ?? null, cartes: x.main.length, ...e.evt === "table" ? { main: x.main } : {} })) },
+    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, fou: e.fou ?? null, mode: e.mode ?? "classique", regles: e.regles ?? null, tombes: e.tombes ?? [], tremble: e.tremble ?? [], plans: e.plans?.map((x) => !!x) ?? null, evt: e.evt ?? null, pieges: e.pieges ?? [], jokers: e.jokers ?? null, perdus: e.perdus ?? null, bis: e.bis ?? -1, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === "fini" ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x) => ({ billes: x.billes, abris: x.abris ?? null, cartes: x.main.length, ...e.evt === "table" ? { main: x.main } : {} })) },
     // « Cartes sur table » : seul cas où les mains sont montrées
     coups: p.coups.filter((c) => c.s > depuis)
   };
@@ -773,7 +894,10 @@ function commencer(p) {
     delete s.absent;
     if (!s.nom) s.nom = libres.shift() ?? "Auto " + (j + 1);
   });
-  p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, p.fou, p.grand !== false, modePropre(p.mode));
+  const o = optionsPropres(p.options), vus = p.soiree ? p.soiree.manches.map((m) => m.mode) : p.etat ? [p.etat.mode] : [], mode = p.mode === "hasard" ? tirerMode(vus) : modePropre(p.mode);
+  if (!o.but) p.soiree = null;
+  else if (!enCours(p.soiree) || p.soiree.but !== o.but || p.soiree.victoires.length !== p.n) p.soiree = ouvrir(o.but, p.n, p.equipe);
+  p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, mode !== "fou" ? null : p.mode === "hasard" ? p.fou ?? FOU_DEPART : p.fou, p.grand !== false, mode, { regles: o.regles, niveau: o.niveau });
   p.etat.qui = p.sieges.map((s) => s.cle ? s.nom : null);
   p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, evt: p.etat.evt, pieges: p.etat.pieges, tremble: p.etat.tremble, billes: p.etat.j.map((x) => [...x.billes]), donne: Math.max(...p.etat.j.map((x) => x.main.length)) }];
   p.statut = "jeu";
@@ -826,7 +950,8 @@ async function modifier(code, f) {
     const p = await lire(code), avant = p.version, statut = p.statut;
     if (await f(p) === false) return p;
     p.version++;
-    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, mode: modePropre(p.mode), grand: p.grand !== false, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: (/* @__PURE__ */ new Date()).toISOString() }).eq("code", p.code).eq("version", avant).select("code");
+    if (statut === "jeu" && p.statut === "fini" && p.soiree) clore(p.soiree, p.etat);
+    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, mode: choixMode(p.mode), options: optionsPropres(p.options), soiree: p.soiree ?? null, grand: p.grand !== false, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: (/* @__PURE__ */ new Date()).toISOString() }).eq("code", p.code).eq("version", avant).select("code");
     if (error) throw error;
     if (data.length) {
       if (statut === "jeu" && p.statut === "fini") await enregistrer(p);
@@ -871,7 +996,7 @@ async function traiter(d) {
       const sieges = Array.from({ length: n }, vide);
       sieges[0] = { nom, formes: formesPropres(d.formes), cle: await empreinte(jeton), hote: true };
       for (let k = 0; k < 8; k++) {
-        const code = tirer2(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: modePropre(d.mode) === "fou" ? fouPropre(d.fou) : null, mode: modePropre(d.mode), grand: d.grand !== false }).select().single();
+        const code = tirer2(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: fouPour(d.mode, d.fou), mode: choixMode(d.mode), options: optionsPropres(d.options), grand: d.grand !== false }).select().single();
         if (!error) return { jeton, vue: vue(data, 0) };
         if (error.code !== "23505") throw error;
       }
@@ -924,8 +1049,9 @@ async function traiter(d) {
       return agir((p, j) => {
         hoteSeul(p, j);
         dansSalon(p);
-        p.mode = modePropre(d.mode);
-        p.fou = p.mode === "fou" ? fouPropre(d.fou) : null;
+        p.mode = choixMode(d.mode);
+        p.fou = fouPour(p.mode, d.fou);
+        if (d.options) p.options = optionsPropres(d.options);
       });
     case "plateau":
       return agir((p, j) => {

@@ -1,8 +1,10 @@
 // Déroulement : accueil, partie, menu. Relie le moteur (règles), la scène (3D) et les sons.
-import { JOUEURS, REGLES, FOU, MODES, FOU_DEPART } from './regles.js';
+import { JOUEURS, REGLES, FOU, MODES, AU_HASARD, FOU_DEPART, OPTIONS, NIVEAUX, opt, carte as defCarte, reglesPropres } from './regles.js';
+import { BUTS, butPropre, ouvrir as ouvrirSoiree, enCours, clore, rangs, tirerMode } from './soiree.js';
+import { fiche as ficheCartes, savoir, evenement } from './cartes.js';
 import { EDITION } from './version.js';
 import { nouvelleVersion, mettreAJour } from './maj.js';
-import { nouvelle, analyser, jouer, choisir, choisirDon, donner, nbDons, bouger, partenaire, equipePossible, nbDonnes, fouPropre, facteur, portee, rentre, siege, globale, proprio, enVie, attendus, planifier, executer, receveur, offrant, pouvoirs, pouvoir, choisirPouvoir } from './moteur.js';
+import { nouvelle, analyser, jouer, choisir, choisirDon, donner, nbDons, bouger, partenaire, equipePossible, nbDonnes, fouPropre, facteur, portee, rentre, siege, globale, proprio, enVie, attendus, planifier, executer, echangeDu, receveur, offrant, pouvoirs, pouvoir, choisirPouvoir } from './moteur.js';
 import { BIOMES } from './biomes.js';
 import { creerScene, SUITS } from './scene.js';
 import { PIONS, formeValide } from './pions.js';
@@ -23,7 +25,7 @@ document.addEventListener('visibilitychange', verifierVersion); addEventListener
 const VITESSES = [['Lente', 2, '×½'], ['Normale', 1, '×1'], ['Rapide', .5, '×2'], ['Éclair', .16, '×6']];
 const lire = (k, d) => { try { return JSON.parse(localStorage.getItem('toc-' + k)) ?? d; } catch { return d; } }, garder = (k, v) => { try { localStorage.setItem('toc-' + k, JSON.stringify(v)); } catch {} };
 const premiere = lire('reglages', null) === null && !lire('guide', false); // personne n'a encore joué sur ce téléphone
-const reg = { equipe: false, biome: 'volcan', n: 4, plateau: 'normal', vitesse: 1, son: true, suivre: false, dessus: false, ralenti: true, sens: 'auto', ...lire('reglages', {}) }; reg.mode ??= reg.fou?.actif ? 'fou' : 'classique'; if (!(reg.mode in MODES)) reg.mode = 'classique'; reg.fou = { ...FOU_DEPART, ...reg.fou }; const fouChoisi = () => reg.mode === 'fou' ? fouPropre(reg.fou) : null, modeVu = () => table && L.vue ? L.vue.mode : reg.mode; if (!BIOMES[reg.biome]) reg.biome = 'volcan'; if (!(reg.n >= 2 && reg.n <= 8)) reg.n = 4; if (!VITESSES[reg.vitesse]) reg.vitesse = 1;
+const reg = { equipe: false, biome: 'volcan', n: 4, plateau: 'normal', vitesse: 1, son: true, vibre: true, suivre: false, dessus: false, ralenti: true, sens: 'auto', ...lire('reglages', {}) }; reg.mode ??= reg.fou?.actif ? 'fou' : 'classique'; const LES_MODES = { ...MODES, hasard: AU_HASARD }, reel = m => m === 'hasard' ? 'classique' : m; if (!Object.hasOwn(LES_MODES, reg.mode)) reg.mode = 'classique'; reg.regles = reglesPropres(reg.regles) || {}; if (!Object.hasOwn(NIVEAUX, reg.niveau ?? '')) reg.niveau = 'normal'; reg.but = butPropre(reg.but); reg.fou = { ...FOU_DEPART, ...reg.fou }; const fouChoisi = () => ['fou', 'hasard'].includes(reg.mode) ? fouPropre(reg.fou) : null, modeVu = () => table && L.vue ? L.vue.mode : reg.mode, options = () => ({ regles: reglesPropres(reg.regles), niveau: reg.niveau, but: reg.but }), optionsVues = () => table && L.vue ? L.vue.options : options(); if (!BIOMES[reg.biome]) reg.biome = 'volcan'; if (!(reg.n >= 2 && reg.n <= 8)) reg.n = 4; if (!VITESSES[reg.vitesse]) reg.vitesse = 1;
 const PRENOMS = ['Toi', 'Jean', 'Paul', 'Léa', 'Zoé', 'Hugo', 'Nina', 'Max'];
 reg.joueurs = PRENOMS.map((nom, i) => ({ nom, formes: {}, humain: i === 0, ...(reg.joueurs?.[i] || {}) }));
 const sur = t => String(t).replace(/[&<>"']/g, x => `&#${x.charCodeAt(0)};`), brut = j => reg.joueurs[j].nom || PRENOMS[j], forme = j => formeValide(reg.biome, reg.joueurs[j].formes[reg.biome], j);
@@ -38,6 +40,7 @@ addEventListener('pointerdown', reveiller, true); addEventListener('pointerup', 
 // Range les joueurs par équipe (partenaires côte à côte), ou simplement à la suite
 const parEquipe = (n, equipe, f) => equipe ? Array.from({ length: n / 2 }, (_, j) => `<div class="duo">${f(j)}${f(j + n / 2)}</div>`).join('') : Array.from({ length: n }, (_, j) => f(j)).join('');
 // --- réglages
+const resume = o => [o.but && `premier à ${o.but}`, o.niveau !== 'normal' && `robots ${o.niveau}s`, o.regles && 'règles perso'].filter(Boolean).join(', ').replace(/^./, x => x.toUpperCase()); // ce qui change par rapport à une partie ordinaire
 let vuBiome = '';
 function peindreReglages() {
   const garde = $('biomes').scrollLeft, b = BIOMES[reg.biome]; for (const [k, v] of Object.entries(b.ui)) document.documentElement.style.setProperty('--' + k, v);
@@ -46,15 +49,15 @@ function peindreReglages() {
   const peindrePlateau = (id, cache, grand, libre) => { $(id).hidden = cache; $(id).querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', (b.dataset.p === 'normal') === grand); b.disabled = !libre; }); };
   peindrePlateau('plateau', !!table || reg.n >= REGLES.brasMin || reg.mode === 'chute', grandPlateau(), true); if (table && L.vue) peindrePlateau('plateau2', L.vue.n >= REGLES.brasMin || L.vue.mode === 'chute', !!L.vue.grand, hote());
   if (!table) { if (reg.equipe && !equipePossible(reg.n)) reg.n = Math.max(4, Math.min(8, reg.n + reg.n % 2)); $('nb').textContent = reg.n + ' joueurs'; $('moins').disabled = reg.n <= (reg.equipe ? 4 : 2); $('duo').setAttribute('aria-pressed', !!reg.equipe); $('equipe').innerHTML = parEquipe(reg.n, reg.equipe, j => `<button data-j="${j}" style="--c:${JOUEURS[j].c}" aria-label="Modifier ${sur(nomDe(j))}"><img src="${S.apercu(j)}" alt=""><span>${sur(nomDe(j))}</span><small>${reg.joueurs[j].humain ? 'joue' : 'auto'}</small></button>`); }
-  $('solo').setAttribute('aria-pressed', !reg.ligne && !plusieurs()); $('ensemble').setAttribute('aria-pressed', !reg.ligne && plusieurs()); $('distance').setAttribute('aria-pressed', !!reg.ligne); $('distance').hidden = !disponible; { const M = MODES[modeVu()]; document.querySelectorAll('.ouvre-mode').forEach(b => { b.querySelector('path').setAttribute('d', TRAITS[modeVu()]); b.querySelector('b').textContent = M.nom; b.querySelector('small').textContent = M.texte; b.setAttribute('aria-label', 'Mode de jeu : ' + M.nom); }); } $('apprendre').hidden = table;
+  $('solo').setAttribute('aria-pressed', !reg.ligne && !plusieurs()); $('ensemble').setAttribute('aria-pressed', !reg.ligne && plusieurs()); $('distance').setAttribute('aria-pressed', !!reg.ligne); $('distance').hidden = !disponible; { const M = LES_MODES[modeVu()], R = resume(optionsVues()); document.querySelectorAll('.ouvre-mode').forEach(b => { b.querySelector('path').setAttribute('d', TRAITS[modeVu()]); b.querySelector('b').textContent = M.nom; b.querySelector('small').textContent = R || M.texte; b.setAttribute('aria-label', 'Mode de jeu : ' + M.nom); }); document.querySelectorAll('.ouvre-options').forEach(b => b.classList.toggle('change', !!R)); } $('apprendre').hidden = table;
   document.querySelectorAll('#choix .local').forEach(x => x.classList.toggle('cache', !!reg.ligne)); $('porte').hidden = !reg.ligne || table; $('salon').hidden = !(reg.ligne && table); if (reg.ligne) table ? peindreSalon() : peindrePorte();
   document.querySelectorAll('.vitesse').forEach(z => { z.innerHTML = VITESSES.map((v, i) => `<button data-v="${i}" aria-pressed="${i === reg.vitesse}">${v[0]}</button>`).join(''); });
-  $('allure').textContent = VITESSES[reg.vitesse][2]; for (const k of ['son', 'suivre', 'dessus', 'ralenti']) $(k).setAttribute('aria-pressed', reg[k]);
+  $('allure').textContent = VITESSES[reg.vitesse][2]; for (const k of ['son', 'vibre', 'suivre', 'dessus', 'ralenti']) $(k).setAttribute('aria-pressed', reg[k]);
 }
 function regler(k, v) { reg[k] = v; noter(); peindreReglages(); if (k === 'vitesse') S.vitesse(VITESSES[v][1]); if (k === 'son') activer(v); if (k === 'dessus') S.vue(v); if (k === 'suivre' && !v) S.cadrer(); }
 document.querySelectorAll('.vitesse').forEach(z => z.addEventListener('click', ev => { const b = ev.target.closest('[data-v]'); if (b) regler('vitesse', +b.dataset.v); }));
 $('allure').onclick = () => { regler('vitesse', (reg.vitesse + 1) % VITESSES.length); dire('Vitesse : ' + VITESSES[reg.vitesse][0].toLowerCase()); };
-for (const k of ['son', 'suivre', 'dessus', 'ralenti']) $(k).onclick = () => regler(k, !reg[k]);
+for (const k of ['son', 'vibre', 'suivre', 'dessus', 'ralenti']) $(k).onclick = () => regler(k, !reg[k]);
 const voiler = async f => { $('voile').classList.remove('clair'); await attente(360); await f(); await attente(60); $('voile').classList.add('clair'); };
 let change = false;
 $('biomes').addEventListener('click', async ev => { const b = ev.target.closest('[data-b]'); if (!b || b.dataset.b === reg.biome || change) return; change = true; reg.biome = b.dataset.b; noter(); await voiler(() => { S.choisirBiome(reg.biome); peindreReglages(); choisirAmbiance(reg.biome); }); change = false; });
@@ -85,14 +88,14 @@ function annoncer(j, texte, fort) {
 function raconter(j, c, carte, posees, par, prise) {
   if (!c && posees.rate) return annoncer(j, cEst(j) ? `Ton coup n'est plus possible, ton ${carte.r} est perdu` : `Le coup ${de(j)} n'est plus possible, son ${carte.r} est perdu`, true);
   if (!c) {
-    const k = posees.length, toutes = k > 1 || REGLES.bloqueSansPieu === 'toutes' && !par?.pieu && !['chute', 'ensemble'].includes(e.mode), la = par?.pieu ? `pas passer ${pieuDe(par, j)}` : par ? `pas dépasser ${par.j === j ? (cEst(j) ? 'ton propre pion' : 'son propre pion') : cEst(par.j) ? 'ton pion' : nomDe(par.j)}` : 'pas jouer';
+    const k = posees.length, toutes = k > 1 || !['chute', 'ensemble'].includes(e.mode) && (opt(e, 'bloque') === 'tout' || opt(e, 'bloque') === 'mixte' && !par?.pieu), la = par?.pieu ? `pas passer ${pieuDe(par, j)}` : par ? `pas dépasser ${par.j === j ? (cEst(j) ? 'ton propre pion' : 'son propre pion') : cEst(par.j) ? 'ton pion' : nomDe(par.j)}` : 'pas jouer';
     const fin = (a, b) => toutes && k > 1 ? `${a} ses ${k} cartes`.replace('ses', b) : `${a} ${toutes ? 'sa dernière carte'.replace('sa', b === 'tes' ? 'ta' : 'sa') : 'une carte'}`;
     return annoncer(j, dit(j, `ne peut ${la} et ${fin('jette', 'ses')}`, `ne peux ${la} et ${fin('jettes', 'tes')}`));
   }
   if (c.type === 'echange') { const { de: a, cible: b } = c; if (a.j === b.j) return annoncer(j, a.j === j ? dit(j, 'échange deux de ses pions', 'échanges deux de tes pions') : dit(j, cEst(a.j) ? 'échange deux de tes pions' : 'échange deux pions ' + de(a.j), 'échanges deux pions ' + de(a.j)), true); return annoncer(j, a.j === j ? dit(j, `échange sa place avec ${cEst(b.j) ? 'toi' : nomDe(b.j)}`, `échanges ta place avec ${nomDe(b.j)}`) : dit(j, `échange les pions ${cEst(a.j) ? 'à toi' : de(a.j)} et ${cEst(b.j) ? 'à toi' : de(b.j)}`.replace(/(les pions )à toi et (.*)/, 'ton pion avec celui $2').replace(/les pions (.*) et à toi/, 'ton pion avec celui $1'), `échanges les pions ${de(a.j)} et ${de(b.j)}`), true); }
   const P = c.parts, mange = prise ? ` et mange${cEst(j) ? 's' : ''} ${liste([...new Set(P.filter(a => a.prise).map(a => pionDe(a.prise.j)))])}` : '', aide = P[0].q !== j, n = P[0].n, pour = aide ? ` pour ${cEst(P[0].q) ? 'toi' : nomDe(P[0].q)}` : '';
   if (c.type === 'sort') return annoncer(j, dit(j, 'sort un pion', 'sors un pion') + pour + mange, !!prise);
-  if (aide && REGLES.cartes[carte?.r]?.autres && !(P[0].q === partenaire(e, j) && rentre(e, j))) return annoncer(j, dit(j, `fait ${n < 0 ? 'reculer' : 'avancer'} ${pionDe(P[0].q)} de ${Math.abs(n)}`, `fais ${n < 0 ? 'reculer' : 'avancer'} ${pionDe(P[0].q)} de ${Math.abs(n)}`) + mange, true);
+  if (aide && carte && defCarte(e, carte.r).autres && !(P[0].q === partenaire(e, j) && rentre(e, j))) return annoncer(j, dit(j, `fait ${n < 0 ? 'reculer' : 'avancer'} ${pionDe(P[0].q)} de ${Math.abs(n)}`, `fais ${n < 0 ? 'reculer' : 'avancer'} ${pionDe(P[0].q)} de ${Math.abs(n)}`) + mange, true);
   const entre = P.some(a => a.chemin.at(-1) > e.L && a.chemin[0] <= e.L + 1), repart = e.mode !== 'chute' && P.some(a => a.n > 0 && a.chemin.indexOf(1) > 0), texte = c.reste ? ['finit avec son 7', 'finis avec ton 7'] : P.length > 1 ? ['partage son 7', 'partages ton 7'].map(t => t + ' en ' + liste(P.map(a => Math.abs(a.n)))) : [n < 0 ? 'recule de ' + -n : 'avance de ' + n, n < 0 ? 'recules de ' + -n : 'avances de ' + n];
   annoncer(j, dit(j, ...texte) + pour + mange + (entre ? (cEst(j) ? ' et rentres au couloir' : ' et rentre au couloir') : repart ? (cEst(j) ? ' et repars pour un tour' : ' et repart pour un tour') : ''), !!prise);
 }
@@ -123,24 +126,29 @@ const mesurer = () => { // place laissée au plateau : h, b, d, g = ce qui est p
   const r = x => document.querySelector(x).getBoundingClientRect(), bas = innerHeight <= 560; if (large()) return S.taille({ h: enJeu ? bas ? 6 : 14 : bas ? 10 : 64, b: bas ? 6 : 14, d: r(enJeu ? '#partie' : '#choix').width, g: parseFloat(getComputedStyle($('ombre')).paddingLeft) || 0 });
   S.taille(enJeu ? { h: r('#partie header').height + (guide ? 0 : 34), b: r('#partie footer').height, d: 0, g: 0 } : { h: r('#titre').height - 14, b: innerHeight - r('#choix').top, d: 0, g: 0 });
 };
-function ecran(jeu) { outil(false); palette(false); cinema(false); enJeu = jeu; $('accueil').hidden = jeu; $('partie').hidden = !jeu; $('menu').hidden = $('fin').hidden = $('fiche').hidden = $('journal').hidden = $('passe').hidden = $('evenement').hidden = $('infos').hidden = $('fou').hidden = $('modes').hidden = true; $('fil').textContent = ''; S.mode(!jeu); mesurer(); veiller(jeu); $('neuf').textContent = table ? 'Quitter la partie' : 'Recommencer'; $('reagir').hidden = plusieurs(); }
+function ecran(jeu) { outil(false); palette(false); cinema(false); enJeu = jeu; $('accueil').hidden = jeu; $('partie').hidden = !jeu; $('menu').hidden = $('fin').hidden = $('fiche').hidden = $('journal').hidden = $('passe').hidden = $('evenement').hidden = $('infos').hidden = $('fou').hidden = $('modes').hidden = $('options-jeu').hidden = $('cartes').hidden = true; $('fil').textContent = ''; S.mode(!jeu); mesurer(); veiller(jeu); $('neuf').textContent = table ? 'Quitter la partie' : 'Recommencer'; $('reagir').hidden = plusieurs(); }
 let veille = null; async function veiller(v) { try { if (v && !veille) { veille = await navigator.wakeLock?.request('screen'); veille?.addEventListener('release', () => { veille = null; }); } else if (!v) { await veille?.release(); veille = null; } } catch { veille = null; } } // l'écran reste allumé pendant la partie
 document.addEventListener('visibilitychange', () => { if (!document.hidden && enJeu) veiller(true); });
 const batir = x => { S.construire(x.n, bras(x), x.mode === 'chute' ? { L: x.L, tombes: [...x.tombes] } : null); S.trembler(x.mode === 'chute' ? x.tremble : []); };
 const grandPlateau = () => reg.plateau !== 'rapide', bras = x => x.L / REGLES.casesParJoueur;
-const vitrine = () => { const n = table ? L.vue.n : reg.n, d = nouvelle(n, !table, false, table ? L.vue.fou : fouChoisi(), table ? L.vue.grand : grandPlateau(), modeVu()); d.evt = null; S.habiller(habits()); S.pieges([]); batir(d); S.placer(d); S.pieges(d.pieges); };
-function accueil() { partie++; finGuide(); resoudre = don = sel = prendre = null; enDonne = false; S.donneur(-1); enJeu = false; S.tour(-1); S.mains([], -1); monTour(false); oublierAttentes(); table = !!reg.ligne && L.vue?.statut === 'salon'; $('aide').hidden = true; S.vitesse(VITESSES[reg.vitesse][1]); S.tourner(0, 0); S.montrer([]); S.vider(); vitrine(); $('reprendre').hidden = !(e && !e.ligne && e.gagnant < 0); peindreReglages(); ecran(false); S.cadrer(700); }
+const vitrine = () => { const n = table ? L.vue.n : reg.n, d = nouvelle(n, !table, false, modeVu() === 'hasard' ? null : table ? L.vue.fou : fouChoisi(), table ? L.vue.grand : grandPlateau(), reel(modeVu())); d.evt = null; S.habiller(habits()); S.pieges([]); batir(d); S.placer(d); S.pieges(d.pieges); };
+function accueil() { partie++; finGuide(); resoudre = don = sel = prendre = null; enDonne = false; S.donneur(-1); enJeu = false; S.tour(-1); S.mains([], -1); monTour(false); oublierAttentes(); table = !!reg.ligne && L.vue?.statut === 'salon'; $('aide').hidden = true; S.vitesse(VITESSES[reg.vitesse][1]); S.tourner(0, 0); S.montrer([]); S.vider(); vitrine(); const suite = e && !e.ligne && e.gagnant >= 0 && enCours(e.soiree); $('reprendre').hidden = !(e && !e.ligne && (e.gagnant < 0 || suite)); $('reprendre').textContent = suite ? 'Continuer' : 'Reprendre'; peindreReglages(); ecran(false); S.cadrer(700); }
 const nombre = n => { reg.n = n; if (!reg.joueurs.slice(0, n).some(x => x.humain)) reg.joueurs[0].humain = true; noter(); peindreReglages(); vitrine(); S.cadrer(0); };
 $('moins').onclick = () => nombre(reg.n - (reg.equipe ? 2 : 1)); $('plus').onclick = () => nombre(reg.n + (reg.equipe ? 2 : 1)); $('plateau').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; reg.plateau = b.dataset.p; nombre(reg.n); }; $('plateau2').onclick = ev => { const b = ev.target.closest('button'); if (b) agir('plateau', { grand: b.dataset.p === 'normal' }).catch(x => souci(x.message)); };
 $('duo').onclick = () => { reg.equipe = !reg.equipe; nombre(reg.equipe ? Math.max(4, reg.n + reg.n % 2) : reg.n); };
-const neuve = () => Object.assign(nouvelle(reg.n, REGLES.departLance, reg.equipe, fouChoisi(), grandPlateau(), reg.mode), { h: reg.joueurs.slice(0, reg.n).map(x => x.humain) }); $('jouer').onclick = () => lancer(neuve()); $('reprendre').onclick = () => lancer(e);
-$('ouvrir').onclick = () => { $('regles-mode').textContent = 'Mode : ' + MODES[e.mode || 'classique'].nom; $('regles-mode').hidden = !!guide; $('neuf').textContent = table ? 'Quitter la partie' : 'Recommencer'; $('menu').hidden = false; $('fermer').focus({ preventScroll: true }); }; $('fermer').onclick = () => { $('menu').hidden = true; }; $('menu').addEventListener('click', ev => { if (ev.target.id === 'menu') $('menu').hidden = true; });
-$('quitter').onclick = $('fin-accueil').onclick = accueil; const encore = () => lancer(Object.assign(nouvelle(e.n, REGLES.departLance, e.equipe, e.fou, bras(e) > e.n || e.n >= REGLES.brasMin, e.mode), { h: e.h }));
+// Prépare une partie. choix garde ce qui a été demandé, pour relancer pareil ; une soirée continue jusqu'à son vainqueur
+function preparer({ n, equipe, mode, fou, grand, regles, niveau, but, h, soiree, vus = [] }) {
+  const m = mode === 'hasard' ? tirerMode(vus) : mode, x = nouvelle(n, REGLES.departLance, equipe, m !== 'fou' ? null : mode === 'hasard' ? fou ?? FOU_DEPART : fou, grand, m, { regles, niveau });
+  return Object.assign(x, { h, choix: { mode, fou, grand, but: but ?? null }, soiree: but ? enCours(soiree) ? soiree : ouvrirSoiree(but, n, x.equipe) : null });
+}
+const neuve = () => preparer({ n: reg.n, equipe: reg.equipe, mode: reg.mode, fou: fouChoisi(), grand: grandPlateau(), ...options(), h: reg.joueurs.slice(0, reg.n).map(x => x.humain) }); $('jouer').onclick = () => lancer(neuve()); $('reprendre').onclick = () => e.gagnant < 0 ? lancer(e) : encore();
+$('ouvrir').onclick = () => { $('regles-mode').textContent = 'Règles du mode'; $('menu-regles').hidden = !!guide; $('neuf').textContent = table ? 'Quitter la partie' : 'Recommencer'; $('menu').hidden = false; $('fermer').focus({ preventScroll: true }); }; $('fermer').onclick = () => { $('menu').hidden = true; }; $('menu').addEventListener('click', ev => { if (ev.target.id === 'menu') $('menu').hidden = true; });
+$('quitter').onclick = $('fin-accueil').onclick = accueil; const encore = () => { const c = e.choix || { mode: e.mode, fou: e.fou, grand: bras(e) > e.n || e.n >= REGLES.brasMin }, x = preparer({ n: e.n, equipe: e.equipe, ...c, regles: e.regles, niveau: e.niveau, h: e.h, soiree: e.soiree, ...(e.gagnant < 0 ? { mode: e.mode, fou: e.fou } : {}), vus: e.soiree?.manches.map(m => m.mode) || [e.mode] }); x.choix.mode = c.mode; x.choix.fou = c.fou; lancer(x); }; // en cours de partie, on recommence dans le même mode
 $('rejouer').onclick = () => { if (guide) { accueil(); return lancer(neuve()); } if (!table) return encore(); $('fin').hidden = true; agir('rejouer').catch(x => { $('fin').hidden = false; dire(x.message); }); };
 $('neuf').onclick = () => { if (!table) return encore(); if ($('neuf').textContent !== 'Vraiment ?') { $('neuf').textContent = 'Vraiment ?'; return; } quitter(); accueil(); };
 addEventListener('keydown', ev => {
   const ouvert = [...document.querySelectorAll('.feuille')].find(x => !x.hidden), k = ev.key;
-  if (k === 'Escape') { if (!$('palette').hidden) return palette(false); if (regle) return outil(false); if (ouvert) { $('menu').hidden = $('journal').hidden = $('infos').hidden = true; if (!$('fou').hidden) return fermerFou(); if (!$('modes').hidden) return fermerModes(); if (!$('fiche').hidden) fermerFiche(); return; } return $('options').hidden ? reposer() : [...$('options').children].find(b => b.textContent === 'Annuler')?.click(); }
+  if (k === 'Escape') { if (!$('palette').hidden) return palette(false); if (regle) return outil(false); if (ouvert) { $('menu').hidden = $('journal').hidden = $('infos').hidden = $('cartes').hidden = true; if (!$('options-jeu').hidden) return fermerOptions(); if (!$('fou').hidden) return fermerFou(); if (!$('modes').hidden) return fermerModes(); if (!$('fiche').hidden) fermerFiche(); return; } return $('options').hidden ? reposer() : [...$('options').children].find(b => b.textContent === 'Annuler')?.click(); }
   if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat || !enJeu || ev.target.matches?.('input')) return;
   if (k === 'Enter' && prendre) return prendre(); if (k === 'Enter' && !$('passe').hidden) { ev.preventDefault(); return $('pret').click(); } if (ouvert) return;
   if (/^[1-9]$/.test(k)) { // un chiffre choisit la carte, ou le nombre de cases quand on partage un 7
@@ -161,7 +169,12 @@ $('plein').onclick = () => { if (document.fullscreenElement) document.exitFullsc
 const dire = t => { $('etat').textContent = geste(t); };
 const PAQUET = '<svg class="trait" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2M4 7a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>';
 // Ce que vaut une carte, en tenant compte de l'événement de la main
-const aideDe = r => { const d = REGLES.cartes[r], f = facteur(e); if (e.mode === 'chute' && d.sort) return '+' + d.avance; if (!d.avance || f === 1) return d.aide; const n = d.avance * f, s = (n > 0 ? '+' : '−') + Math.abs(n); return d.sort ? 'Sort/' + s : d.partage ? s + ' partagé' : s; };
+const aideDe = r => { const d = defCarte(e, r), f = facteur(e); if (e.mode === 'chute' && d.sort) return '+' + d.avance; if (!d.avance || f === 1) return d.aide; const n = d.avance * f, s = (n > 0 ? '+' : '−') + Math.abs(n); return d.sort ? 'Sort/' + s : d.partage ? s + ' partagé' : s; };
+// Chaque tour commence par une petite vibration, plus marquée quand c'est le mien. cle : évite de vibrer deux fois pour le même tour en ligne
+const vibrer = x => { if (reg.vibre) navigator.vibrate?.(x); }; let tourVu, vibreVu = 0; $('vibre').hidden = !navigator.vibrate || (SOURIS && !PETIT);
+function nouveauTour(j, cle) {
+  S.tour(j); if (cle !== undefined && cle === tourVu) return; tourVu = cle; const ici = cEst(j) || (plusieurs() && e.h[j]), t = performance.now(); if (!ici && t - vibreVu < 250) return; vibreVu = t; vibrer(ici ? [45, 60, 45] : 25);
+}
 let enDonne = false, prendre = null; // enDonne : cartes en cours de distribution, donc cachées ; prendre : tirer sa carte
 const prepare = j => table ? !!e.j[j].main.length && !e.plans?.[j] : attendus(e).includes(j); // n'a pas encore choisi son coup
 function afficher() {
@@ -213,7 +226,7 @@ function guider() { // dit quoi faire et propose les bons boutons
   if (sel.l[0].type === 'echange') return dire(sel.pion ? 'Avec lequel l\'échanger ?' : 'Touche le premier pion à échanger'), boutons(sel.pion ? [annuler] : []);
   if (!sel.pion && sel.camps?.[1].length) { // le 5 : pour soi ou pour un autre
     const [miens, autres] = sel.camps, pour = (t, l) => [t, () => { sel.l = l; jouerSon('carte'); guider(); }], chezMoi = sel.l === miens;
-    dire(!miens.length ? "Aucun de tes pions ne peut : touche celui d'un autre" : chezMoi ? 'Touche ton pion' : "Touche le pion d'un autre"); boutons(miens.length ? [pour('Pour moi', miens), pour('Pour un autre', autres)] : []); return [...$('options').children].forEach((b, k) => b.setAttribute('aria-pressed', chezMoi === !k));
+    dire(!miens.length && opt(e, 'cinq') === 'autres' ? "Touche le pion d'un autre" : !miens.length ? "Aucun de tes pions ne peut : touche celui d'un autre" : chezMoi ? 'Touche ton pion' : "Touche le pion d'un autre"); boutons(miens.length ? [pour('Pour moi', miens), pour('Pour un autre', autres)] : []); return [...$('options').children].forEach((b, k) => b.setAttribute('aria-pressed', chezMoi === !k));
   }
   if (!sel.pion) return dire(sel.partage ? `${total7()} à partager : ${sel.parts.length ? `reste ${reste()}, ` : ''}touche un pion` : sel.l.length === 1 ? 'Touche le pion, ou la carte à nouveau' : 'Touche le pion à jouer'), boutons(sel.parts.length ? [annuler] : []);
   const E = etapes(sel.pion).sort((a, b) => Math.abs(a.n) - Math.abs(b.n)), double = n => E.filter(a => a.n === n).length > 1, nom = a => { const suite = a.chemin.at(-1) > e.L ? 'rentrer' : a.n < 0 ? 'reculer' : 'continuer'; const fin = restants().some(c => c.reste && c.parts.length === sel.parts.length + 1 && meme(c.parts.at(-1), a)); return fin ? Math.abs(a.n) + ' pour finir' : sel.partage ? Math.abs(a.n) + (double(a.n) ? ' ' + suite : '') : suite[0].toUpperCase() + suite.slice(1); };
@@ -242,13 +255,13 @@ $('main').addEventListener('click', ev => {
   if (!resoudre) return; if (an.aucun) return finir({ i: an.jette === 'toutes' ? 'toutes' : i, c: null });
   const l = an.possibles[i]; if (!l.length) return dire('Cette carte ne permet aucun coup');
   if (i === choix && sel && !sel.parts.length && sel.l.length === 1) return finir({ i, c: sel.l[0] });
-  if (sel?.parts.length) S.placer(e); choix = i; const regleCarte = REGLES.cartes[e.j[moi].main[i].r], aMoi = c => c.parts[0].q === moi || (c.parts[0].q === partenaire(e, moi) && rentre(e, moi)), camps = regleCarte.autres ? [l.filter(aMoi), l.filter(c => !aMoi(c))] : null;
+  if (sel?.parts.length) S.placer(e); choix = i; const regleCarte = defCarte(e, e.j[moi].main[i].r), aMoi = c => c.parts[0].q === moi || (c.parts[0].q === partenaire(e, moi) && rentre(e, moi)), camps = regleCarte.autres ? [l.filter(aMoi), l.filter(c => !aMoi(c))] : null;
   sel = { l: camps ? camps.find(x => x.length) : l, camps, parts: [], pion: null, partage: !!regleCarte.partage };
   jouerSon('carte'); $('main').querySelectorAll('.carte').forEach((c, k) => c.classList.toggle('choisie', k === i)); guider();
 });
 // --- outil pour compter, utilisable même quand ce n'est pas son tour
-let regle = null; const nbL = () => e.L, valeurs = [...new Map(Object.entries(REGLES.cartes).filter(([, d]) => d.avance > 0).map(([k, d]) => [d.avance, { A: 'un As', D: 'une Dame', R: 'un Roi' }[k] || 'un ' + k])).entries()];
-const combien = n => { const une = valeurs.find(([v]) => v === n); if (une) return une[1]; for (const [a, x] of valeurs) for (const [b, y] of valeurs) if (a + b === n && a >= b) return a === b ? x.replace(/^une? /, 'deux ') : `${x} et ${y}`; return `au moins ${Math.ceil(n / 13)} cartes`; };
+let regle = null; const nbL = () => e.L, valeurs = () => [...new Map(Object.keys(REGLES.cartes).map(k => [k, defCarte(e, k)]).filter(([, d]) => d.avance > 0).map(([k, d]) => [d.avance, { A: 'un As', D: 'une Dame', R: 'un Roi' }[k] || 'un ' + k])).entries()];
+const combien = n => { const V = valeurs(), une = V.find(([v]) => v === n); if (une) return une[1]; for (const [a, x] of V) for (const [b, y] of V) if (a + b === n && a >= b) return a === b ? x.replace(/^une? /, 'deux ') : `${x} et ${y}`; return `au moins ${Math.ceil(n / 13)} cartes`; };
 function outil(oui) { regle = oui ? { d: null } : null; $('compter').setAttribute('aria-pressed', !!oui); $('mesure').hidden = !oui; $('partie').classList.toggle('mesurant', !!oui); $('nouveau-depart').hidden = true; if (oui) $('mesure-texte').textContent = geste(facteur(e) < 0 ? 'Marche arrière : touche un trou pour compter à reculons' : 'Touche un trou pour compter à partir de là'); S.compter(null); }
 // La règle suit l'événement de la main : elle compte à reculons en marche arrière, et de deux en deux en double dose
 function mesurerTrou(id) {
@@ -260,7 +273,7 @@ function mesurerTrou(id) {
   }
   const d = regle.d, j = Math.floor((id - N) / 4), k = id < N ? 0 : (id - N) % 4 + 1, entree = siege(e.n, N / REGLES.casesParJoueur, j) * REGLES.casesParJoueur; // vers un couloir : on passe par l'entrée de ce joueur
   const distance = s => { if (d >= N) return s > 0 && id >= N && Math.floor((d - N) / 4) === j ? id - d : -1; if (id < N) return ecart(d, id, s); const x = ecart(d, entree, s); return (x || (e.j[j].billes.includes(0) ? N : 0)) + k; }; // un pion qui vient de sortir doit d'abord faire le tour
-  const n = distance(sens), auQuatre = d < N && distance(-sens) === Math.abs(quatre), m = auQuatre ? Math.abs(quatre) : n, s = auQuatre ? -sens : sens;
+  const n = distance(sens), auQuatre = d < N && Math.sign(quatre) !== sens && distance(-sens) === Math.abs(quatre), m = auQuatre ? Math.abs(quatre) : n, s = auQuatre ? -sens : sens;
   if (m <= 0) return dit(d >= N && sens < 0 ? 'En marche arrière, un pion rangé ne bouge pas' : 'On ne peut pas aller d\'un couloir à cet endroit');
   const dedans = d < N ? k : m, chemin = [...Array.from({ length: m - dedans }, (_, i) => va(d, s * (i + 1))), ...Array.from({ length: dedans }, (_, i) => id - dedans + 1 + i)], pris = new Set(e.j.flatMap((x, a) => x.billes.filter(p => p >= 0).map(p => p > N ? N + a * 4 + p - N - 1 : globale(e, a, p)))), bloque = chemin.filter(x => x !== id && x !== d && pris.has(x)).length;
   const M = chemin.slice(0, -1).slice(0, 40).map((x, i) => ({ id: x, t: String(i + 1) })).filter(x => x.id < N || d >= N); M.push({ id, t: String(m), fort: true }); S.compter(d, M);
@@ -289,7 +302,7 @@ const cinema = v => $('partie').classList.toggle('cinema', v), dramatique = () =
 // Un pion s'arrête sur un trou piégé
 async function animerPiege(j, q, b, de, f, la, graine) {
   const nom = nomPiege(reg.biome, f.t), pion = cEst(q) ? 'ton pion' : 'le pion ' + (/^[aeiouyhàâéèêëîïôöûü]/i.test(nomDe(q)) ? "d'" : 'de ') + nomDe(q), suite = f.prise ? ` et mange ${pionDe(f.prise.j)}` : '';
-  annoncer(q, `${nom} : ${{ tremplin: pion + ' rebondit', portail: pion + ' ressort ailleurs', bouclier: pion + ' est protégé', trappe: pion + ' retourne dans la réserve' }[f.t]}${suite}`, true); etiquette(q, b, de, nom + ' !'); jouerSon(f.t); if (cEst(q)) navigator.vibrate?.(40); if (f.t === 'trappe') autoReagit(q, 'victime', graine + 5, 700);
+  annoncer(q, `${nom} : ${{ tremplin: pion + ' rebondit', portail: pion + ' ressort ailleurs', bouclier: pion + ' est protégé', trappe: pion + ' retourne dans la réserve' }[f.t]}${suite}`, true); etiquette(q, b, de, nom + ' !'); jouerSon(f.t); if (cEst(q)) vibrer(40); if (f.t === 'trappe') autoReagit(q, 'victime', graine + 5, 700);
   if (f.t === 'tremplin') { S.effet('sortie', q, b, de); await S.vol(q, b, f.p, 780, 4.4); } else if (f.t === 'portail') { S.onde(q, b, de, '#c07bff'); setTimeout(() => { if (la()) S.onde(q, b, f.p, '#c07bff'); }, 430 * VITESSES[reg.vitesse][1]); await S.teleporter(q, b, f.p); } else if (f.t === 'trappe') { S.effet('bloque', q, b, de); await S.tomber(q, b); } else { S.onde(q, b, de, '#4adcff'); S.abriter(q, b, true); await pause(500); }
   if (!la()) return false; if (f.prise) { S.effet('prise', q, b, f.p); jouerSon('prise'); autoReagit(f.prise.j, 'victime', graine, 500); await S.vol(f.prise.j, f.prise.b, -1, 1050, 3, 'prise'); } else if (f.t === 'tremplin' || f.t === 'portail') { S.effet('pose', q, b, f.p); jouerSon('pose'); } return la();
 }
@@ -297,8 +310,18 @@ async function animerPiege(j, q, b, de, f, la, graine) {
 async function annoncerEvenement(la) {
   if (regle) outil(true); if (!e.evt) return la(); const x = FOU.evenements[e.evt]; annoncer(-1, `Événement : ${x.nom}`, true); return grandeAnnonce(la, e.evt, x.nom, x.texte);
 }
-async function grandeAnnonce(la, trait, nom, texte) {
-  const z = $('evenement'); z.innerHTML = `<div>${dessin(trait)}<h2>${nom}</h2><p>${texte}</p></div>`; z.hidden = false; jouerSon('evenement'); await Promise.race([new Promise(ok => { z.onclick = ok; }), attente(3400)]); z.hidden = true; return la();
+// Début de partie : numéro de la manche en soirée, mode du jour (tiré au sort si besoin)
+async function ouverture(la) {
+  const s = table ? L.vue.soiree : e.soiree, hasard = (table ? L.vue.mode : e.choix?.mode) === 'hasard', M = MODES[e.mode || 'classique']; if (!s && !hasard && (e.mode || 'classique') === 'classique') return la();
+  const k = s ? s.manches.length - (table && L.vue.statut === 'fini' ? 1 : 0) + 1 : 0, sur = s ? k === 1 ? `Soirée : premier à ${s.but}` : `Manche ${k}` : '';
+  if (hasard) { // les modes défilent, puis ralentissent sur le bon
+    const z = $('evenement'), T = Object.keys(MODES), fin = T.indexOf(e.mode), N = 12; z.hidden = false; z.onclick = null; dire('Quel mode ?');
+    for (let i = 0; i <= N; i++) { const m = T[(fin + i - N + T.length * N) % T.length]; z.innerHTML = `<div class="tirage">${sur ? `<small>${sur}</small>` : ''}${dessin(m)}<h2>${MODES[m].nom}</h2></div>`; jouerSon('pas'); await attente(70 + i * i * 2.4); if (!la()) { z.hidden = true; return false; } }
+  }
+  annoncer(-1, `${sur ? sur + ', ' : ''}${M.nom}`, true); return grandeAnnonce(la, e.mode || 'classique', M.nom, M.texte, sur);
+}
+async function grandeAnnonce(la, trait, nom, texte, sur = '') {
+  const z = $('evenement'); z.innerHTML = `<div>${sur ? `<small>${sur}</small>` : ''}${dessin(trait)}<h2>${nom}</h2><p>${texte}</p></div>`; z.hidden = false; jouerSon('evenement'); await Promise.race([new Promise(ok => { z.onclick = ok; }), attente(3400)]); z.hidden = true; return la();
 }
 // Montre un coup déjà joué : message, cartes, déplacement, effets. Renvoie false si la partie a été quittée entre-temps
 async function animer(j, c, posees, bloc, main, la, graine = total) {
@@ -315,7 +338,7 @@ async function animer(j, c, posees, bloc, main, la, graine = total) {
       else await S.sauts(q, b, fort ? [but] : chemin, ms, tic);
       if (!la()) return false; etiquette(q, b, but, p ? 'Miam !' : c.type === 'sort' ? 'Sortie' : n < 0 ? '−' + -n : '+' + n);
       if (p) {
-        S.effet('prise', q, b, but); jouerSon('prise'); navigator.vibrate?.(cEst(p.j) ? [40, 60, 90] : 30); autoReagit(p.j, 'victime', graine, 700); autoReagit(j, 'mange', graine + 3, 1000); const vol = S.vol(p.j, p.b, -1, 1050, 3, 'prise');
+        S.effet('prise', q, b, but); jouerSon('prise'); vibrer(cEst(p.j) ? [40, 60, 90] : 30); autoReagit(p.j, 'victime', graine, 700); autoReagit(j, 'mange', graine + 3, 1000); const vol = S.vol(p.j, p.b, -1, 1050, 3, 'prise');
         if (fort) { await attente(620); if (!la()) return false; S.lenteur(.6); await attente(380); if (!la()) return false; cinema(false); S.remonter(520); } await vol; dernierPion[p.j] = p.b;
       }
       else if (but > e.L) { S.effet('arrivee', q, b, but); jouerSon('arrivee'); if (but === chemin[0] || chemin.some(x => x <= e.L)) autoReagit(j, 'arrive', graine); await pause(420); }
@@ -328,9 +351,16 @@ async function animer(j, c, posees, bloc, main, la, graine = total) {
 }
 
 const gagnants = () => { const g = e.gagnant, a = partenaire(e, g); return a < 0 ? (cEst(g) ? 'Tu as gagné !' : nomDe(g) + ' gagne !') : cEst(g) || cEst(a) ? `${nomDe(cEst(g) ? a : g)} et toi gagnez !` : `${nomDe(g)} et ${nomDe(a)} gagnent !`; };
+// Soirée : tableau des victoires entre deux manches, puis podium
+const campDe = J => liste(J.map(j => cEst(j) ? 'Toi' : nomDe(j))), images = J => J.map(j => `<img src="${S.apercu(j)}" alt="">`).join('');
+const tableau = s => `<h3>Manche ${s.manches.length}, premier à ${s.but} victoires</h3><ol>${rangs(s).map(x => `<li class="${x.J.includes(e.gagnant) ? 'plus' : ''}" style="--c:${JOUEURS[x.J[0]].c}"><span class="tetes">${images(x.J)}</span><b>${sur(campDe(x.J))}</b><span class="points" aria-label="${x.k} victoire${x.k > 1 ? 's' : ''}">${Array.from({ length: s.but }, (_, i) => `<i class="${i < x.k ? 'oui' : ''}"></i>`).join('')}</span></li>`).join('')}</ol>`;
+function podium(s) {
+  const R = rangs(s), T = [R[1], R[0], R[2]].filter(Boolean); return `<div class="podium">${T.map(x => `<div class="p${R.indexOf(x) + 1}" style="--c:${JOUEURS[x.J[0]].c}"><span class="tetes">${images(x.J)}</span><b>${sur(campDe(x.J))}</b><div>${x.k}</div></div>`).join('')}</div><h3>Les ${s.manches.length} manches</h3><ol class="manches">${s.manches.map(m => `<li>${dessin(m.mode)}<span>${MODES[m.mode]?.nom || ''}</span><b>${sur(campDe(R.find(x => x.J.includes(m.j)).J))}</b></li>`).join('')}</ol>`;
+}
+const sacres = s => { const J = rangs(s)[0].J, t = J.some(j => cEst(j)); return J.length > 1 ? t ? `${nomDe(J.find(j => !cEst(j)))} et toi remportez la soirée !` : `${liste(J.map(nomDe))} remportent la soirée !` : t ? 'Tu remportes la soirée !' : `${nomDe(J[0])} remporte la soirée !`; };
 // Résumé : les faits marquants arrivent un par un, sous le nom du gagnant
 function montrerFin() {
-  $('rejouer').textContent = 'Rejouer';  $('gagnant').textContent = gagnants(); const g = table && L.vue.groupe, F = moments(e, nomDe, cEst); $('bilan').innerHTML = F.map((x, i) => `<li style="--c:${JOUEURS[x.j].c};--i:${i}"><img src="${S.apercu(x.j)}" alt=""><div><b>${x.titre}${x.qui ? ' : ' + sur(x.qui) : ''}</b><span>${sur(x.texte)}</span></div></li>`).join(''); $('fin-scores').hidden = !g; $('fin').hidden = false; F.forEach((_, i) => setTimeout(() => { if (!$('fin').hidden) jouerSon('carte'); }, 350 + i * 420));
+  const s = table ? L.vue.soiree : e.soiree, sacre = s && !enCours(s); $('rejouer').textContent = !s ? 'Rejouer' : sacre ? 'Nouvelle soirée' : 'Manche suivante'; $('gagnant').textContent = sacre ? sacres(s) : gagnants(); $('soiree').hidden = !s; $('soiree').innerHTML = s ? sacre ? podium(s) : tableau(s) : ''; const g = table && L.vue.groupe, F = sacre ? [] : moments(e, nomDe, cEst).slice(0, s ? 2 : 4); $('bilan').innerHTML = F.map((x, i) => `<li style="--c:${JOUEURS[x.j].c};--i:${i}"><img src="${S.apercu(x.j)}" alt=""><div><b>${x.titre}${x.qui ? ' : ' + sur(x.qui) : ''}</b><span>${sur(x.texte)}</span></div></li>`).join(''); $('fin-scores').hidden = !g; $('fin').hidden = false; F.forEach((_, i) => setTimeout(() => { if (!$('fin').hidden) jouerSon('carte'); }, 350 + i * 420));
 }
 $('fin-scores').onclick = () => amis.ouvrir(L.vue?.groupe?.code);
 // Tirage au sort : chacun retourne une carte, la plus petite distribue en premier. Toi, tu tires la tienne (ou elle part seule après 6 s)
@@ -347,19 +377,18 @@ async function tirage(T, la) {
 // Tout s'effondre : ce que le moteur a fait tomber (e.dernier), montré avant la distribution
 async function ecrouler(la) {
   const { trous, morts } = e.dernier; S.tour(-1); if (!trous.length) { S.trembler([]); annoncer(-1, 'Tout le monde allait tomber : le plateau tient bon', true); jouerSon('bouclier'); await attente(1100); return la(); }
-  dire('Ça s\'effondre !'); jouerSon('effondre'); navigator.vibrate?.(morts.some(m => cEst(m.j)) ? [120, 60, 200] : 120); const M = morts.map(m => ({ ...m, g: globale(e, m.j, m.p) })); await S.effondrer(trous, M); if (!la()) return false;
+  dire('Ça s\'effondre !'); jouerSon('effondre'); vibrer(morts.some(m => cEst(m.j)) ? [120, 60, 200] : 120); const M = morts.map(m => ({ ...m, g: globale(e, m.j, m.p) })); await S.effondrer(trous, M); if (!la()) return false;
   for (const j of new Set(morts.map(m => m.j))) { const k = morts.filter(m => m.j === j).length; annoncer(j, dit(j, `perd ${k > 1 ? k + ' pions' : 'un pion'} dans le vide`, `perds ${k > 1 ? k + ' pions' : 'un pion'} dans le vide`), true); autoReagit(j, 'victime', total + j, 300); }
   if (!morts.length) annoncer(-1, 'Le plateau tombe, mais personne dessus'); await attente(900); return la();
 }
 const suspendre = d => { for (const m of d?.morts || []) e.j[m.j].billes[m.b] = m.p; }, tomberPourDeBon = d => { for (const m of d?.morts || []) e.j[m.j].billes[m.b] = -1; }; // les pions tombés restent affichés jusqu'à la chute
 // Distribution : les cartes partent du donneur, puis on annonce qui commence
 async function distribution(la, premier) {
-  if (premier && MODES[e.mode] && e.mode !== 'classique' && !await grandeAnnonce(la, e.mode, MODES[e.mode].nom, MODES[e.mode].texte)) return false;
   enDonne = true; afficher(); const d = e.donneur, k = Math.max(...e.j.map(x => x.main.length)); dire(cEst(d) ? `Tu distribues ${k} cartes` : `${nomDe(d)} distribue ${k} cartes`); if (e.donne === 1) { S.pioche(1); if (!premier) annoncer(d, dit(d, 'prend le paquet et distribue', 'prends le paquet et distribues')); } await S.donneur(d); if (!la()) return false;
   const bruit = setInterval(() => jouerSon('carte'), 170 * Math.max(.4, VITESSES[reg.vitesse][1])); await S.distribuer(d, k, moi); clearInterval(bruit); if (!la()) return false;
   enDonne = false; S.pioche(Math.max(.1, e.pioche.length / (52 * REGLES.paquets(e.n)))); afficher(); const s = (d + 1) % e.n; annoncer(s, dit(s, `commence : ${k} cartes chacun`, `commences : ${k} cartes chacun`)); S.placer(e);
   if (e.donne === 1 && e.pieges?.length) { annoncer(-1, 'Des trous piégés apparaissent'); jouerSon('portail'); S.pieges(e.pieges, 1000); await attente(900); if (!la()) return false; }
-  if (e.mode === 'chute') { S.trembler(e.tremble); jouerSon('tremble'); navigator.vibrate?.([60, 40, 60]); annoncer(-1, `${e.tremble.length} trous tremblent, bouge tes pions !`, true); S.placer(e); await attente(900); if (!la()) return false; }
+  if (e.mode === 'chute') { S.trembler(e.tremble); jouerSon('tremble'); vibrer([60, 40, 60]); annoncer(-1, `${e.tremble.length} trous tremblent, bouge tes pions !`, true); S.placer(e); await attente(900); if (!la()) return false; }
   await pause(400); if (!la()) return false; if (!await annoncerEvenement(la)) return false; afficher(); return la();
 }
 // Équipes, à chaque nouvelle main : chacun choisit ses cartes à donner, puis tout s'échange d'un coup
@@ -378,11 +407,11 @@ const coince = j => e.j[j].billes.every(p => p < 0) && analyser(e, j).aucun;
 async function jeterSeul(j) { an = null; afficher(); dire('Pas de sortie : une carte est jetée pour toi'); await attente(700); return choisir(e, j); }
 async function ensemble(la) {
   if (e.phase === 'plans') {
-    for (const j of attendus(e)) { if (!e.h[j]) { const r = choisir(e, j); planifier(e, j, r.i === 'toutes' ? 0 : r.i, r.c); continue; } e.tour = j; S.tour(j); if (moi !== j) { await passer(j); if (!la()) return false; } if (e.recu && plusieurs() && !e.vues?.[j]) { (e.vues ??= {})[j] = 1; await montrerRecues(); if (!la()) return false; } const r = coince(j) ? await jeterSeul(j) : await attendre(); if (!la()) return false; planifier(e, j, r.i === 'toutes' ? 0 : r.i, r.c); an = null; }
+    for (const j of attendus(e)) { if (!e.h[j]) { const r = choisir(e, j); planifier(e, j, r.i === 'toutes' ? 0 : r.i, r.c); continue; } e.tour = j; nouveauTour(j); if (moi !== j) { await passer(j); if (!la()) return false; } if (e.recu && plusieurs() && !e.vues?.[j]) { (e.vues ??= {})[j] = 1; await montrerRecues(); if (!la()) return false; } const r = coince(j) ? await jeterSeul(j) : await attendre(); if (!la()) return false; planifier(e, j, r.i === 'toutes' ? 0 : r.i, r.c); an = null; }
     if (e.phase !== 'file') return la(); if (plusieurs()) moi = -1; an = null; afficher(); garder('partie', e); if (!await reveler(e.file, la)) return false;
   }
   while (la() && e.phase === 'file' && e.gagnant < 0) {
-    const m = e.manche, avant = { donneur: e.donneur, donne: e.donne }, { j, carte, c } = e.file[0], bloc = c ? null : analyser(e, j).par, main = e.h[j] && !plusieurs(), x = executer(e), suite = { donneur: e.donneur, donne: e.donne, tour: e.tour, phase: e.phase }, donne = e.manche > m && e.gagnant < 0, posees = Object.assign([carte], { rate: !!x.voulu }); enDonne = donne; if (donne) Object.assign(e, avant); e.tour = j; e.phase = 'file'; S.tour(j); afficher();
+    const m = e.manche, avant = { donneur: e.donneur, donne: e.donne }, { j, carte, c } = e.file[0], bloc = c ? null : analyser(e, j).par, main = e.h[j] && !plusieurs(), x = executer(e), suite = { donneur: e.donneur, donne: e.donne, tour: e.tour, phase: e.phase }, donne = e.manche > m && e.gagnant < 0, posees = Object.assign([carte], { rate: !!x.voulu }); enDonne = donne; if (donne) Object.assign(e, avant); e.tour = j; e.phase = 'file'; nouveauTour(j); afficher();
     if (!main) dire('Au tour ' + de(j)); if (!await animer(j, x.c, posees, x.voulu ? null : bloc, main, la)) return false; S.placer(e); Object.assign(e, suite); await pause(220); if (!la()) return false; if (donne) { if (!await distribution(la)) return false; break; }
   }
   return la();
@@ -390,9 +419,9 @@ async function ensemble(la) {
 // --- boucle de jeu
 async function lancer(etat) {
   const id = ++partie, la = () => id === partie; table = false; S.habiller(habits()); resoudre = null; e = etat; e.h ??= e.j.map((_, j) => j === 0); vus = []; total = 0; enJeu = true; moi = plusieurs() ? -1 : e.h.indexOf(true); const neuve = e.manche === 1 && e.tirage; enDonne = !!neuve; S.donneur(-1); S.donneur(neuve ? -1 : e.donneur ?? -1); S.montrer([]); S.vider(); S.pieges([]); batir(e); if (neuve) S.trembler([]); S.pieges(neuve ? [] : e.pieges || []); S.tourner(Math.max(0, moi), 0); S.placer(e); S.pioche(.8); journal.length = 0; ecran(true); afficher(); dire('La partie commence'); S.cadrer(900);
-  await pause(900); if (!la()) return; if (neuve) { const T = e.tirage; if (!await tirage(T, la)) return; e.tirage = null; if (!await distribution(la, true)) return; }
+  await pause(900); if (!la()) return; if (neuve) { const T = e.tirage; if (!await ouverture(la) || !await tirage(T, la)) return; e.tirage = null; if (!await distribution(la, true)) return; }
   while (la() && e.gagnant < 0) {
-    garder('partie', e); if (e.phase === 'echange') { if (!await echangeLocal(la)) return; continue; } if (e.phase === 'plans' || e.phase === 'file') { if (!await ensemble(la)) return; continue; } const j = e.tour, manche = e.manche, main = e.h[j]; S.tour(j); let r;
+    garder('partie', e); if (e.phase === 'echange') { if (!await echangeLocal(la)) return; continue; } if (e.phase === 'plans' || e.phase === 'file') { if (!await ensemble(la)) return; continue; } const j = e.tour, manche = e.manche, main = e.h[j]; nouveauTour(j); let r;
     if (main) { if (moi !== j) { await passer(j); if (!la()) return; if (e.recu && !e.vues?.[j]) { (e.vues ??= {})[j] = 1; await montrerRecues(); if (!la()) return; } } else if (reg.suivre) S.cadrer(500); r = await attendre(); } else { an = null; afficher(); dire('Au tour ' + de(j)); await pause(200); const w = choisirPouvoir(e, j); r = w ? { pouvoir: w } : choisir(e, j); }
     if (!la()) return;
     if (r.pouvoir) { const b = e.perdus?.[j]?.b; pouvoir(e, j, r.pouvoir); if (!await animerPouvoir(j, { ...r.pouvoir, b }, la)) return; continue; }
@@ -400,7 +429,7 @@ async function lancer(etat) {
     if (!await animer(j, c, posees, bloc, main, la)) return;
     S.placer(e); if (chute) { await pause(300); if (!la() || !await ecrouler(la)) return; tomberPourDeBon(chute); S.placer(e); } Object.assign(e, info); if (!donne) S.pioche(Math.max(.1, e.pioche.length / (52 * REGLES.paquets(e.n)))); await pause(main ? 260 : 170); if (!la()) return; if (donne && !await distribution(la)) return;
   }
-  if (!la()) return; garder('partie', null); an = null; S.tour(-1); afficher(); S.cadrer(); S.victoire(); jouerSon('victoire'); dire('Partie terminée'); $('rejouer').hidden = false; $('suite').hidden = true; await attente(2600); if (la()) montrerFin();
+  if (!la()) return; if (e.soiree) clore(e.soiree, e); garder('partie', enCours(e.soiree) ? e : null); an = null; S.tour(-1); afficher(); S.cadrer(); S.victoire(); jouerSon('victoire'); dire('Partie terminée'); $('rejouer').hidden = false; $('suite').hidden = true; await attente(2600); if (la()) montrerFin();
 }
 
 // --- Toc fou : réglages (accueil, ou salon en ligne : l'hôte règle, les autres regardent) et rappel pendant la partie
@@ -416,13 +445,39 @@ const ouvrirFou = () => { peindreFou(); $('fou').hidden = false; $('fou').firstE
 // Choix du mode : une carte par mode, ses règles et ses réglages dès qu'il est choisi. En partie, on ne voit que le mode en cours
 function peindreModes() {
   const m = enJeu ? e.mode || 'classique' : table && !hote() ? L.vue.mode : reg.mode, fige = enJeu || (table && !hote()); $('modes-titre').textContent = enJeu ? 'Règles du mode' : 'Modes'; $('modes-fini').textContent = enJeu ? 'Fermer' : 'Terminé';
-  $('modes-liste').innerHTML = (fige && !enJeu ? "<p>L'hôte choisit le mode.</p>" : '') + Object.entries(MODES).filter(([id]) => !enJeu || id === m).map(([id, x]) => `<div class="mode ${id === m ? 'choisi' : ''}"><button data-mode="${id}" aria-pressed="${id === m}" ${fige ? 'disabled' : ''}>${dessin(id)}<span><b>${x.nom}</b><small>${x.texte}</small></span></button>${id === m ? `<ul>${x.regles.map(t => `<li>${t}</li>`).join('')}</ul>${id === 'fou' && !enJeu ? `<button class="creux" id="regler-fou">${fige ? 'Voir' : 'Choisir'} les surprises</button>` : ''}` : ''}</div>`).join('');
+  $('modes-liste').innerHTML = (fige && !enJeu ? "<p>L'hôte choisit le mode.</p>" : '') + Object.entries(LES_MODES).filter(([id]) => !enJeu || id === m).map(([id, x]) => `<div class="mode ${id === m ? 'choisi' : ''}"><button data-mode="${id}" aria-pressed="${id === m}" ${fige ? 'disabled' : ''}>${dessin(id)}<span><b>${x.nom}</b><small>${x.texte}</small></span></button>${id === m ? `<ul>${x.regles.map(t => `<li>${t}</li>`).join('')}</ul>${['fou', 'hasard'].includes(id) && !enJeu ? `<button class="creux" id="regler-fou">${fige ? 'Voir' : 'Choisir'} les surprises</button>` : ''}` : ''}</div>`).join('');
 }
 const ouvrirModes = () => { peindreModes(); $('modes').hidden = false; $('modes').firstElementChild.scrollTop = 0; };
-function fermerModes() { if ($('modes').hidden) return; $('modes').hidden = true; if (enJeu) return; if (table) { if (hote() && (reg.mode !== L.vue.mode || JSON.stringify(fouChoisi()) !== JSON.stringify(L.vue.fou))) agir('mode', { mode: reg.mode, fou: fouChoisi() }).catch(x => souci(x.message)); } else { peindreReglages(); mesurer(); vitrine(); S.cadrer(0); } }
-document.querySelectorAll('.ouvre-mode').forEach(b => { b.onclick = () => { if (table && hote()) { reg.mode = L.vue.mode; if (L.vue.fou) Object.assign(reg.fou, L.vue.fou); } ouvrirModes(); }; }); $('regles-mode').onclick = () => { $('menu').hidden = true; ouvrirModes(); }; $('modes-fini').onclick = fermerModes;
+function fermerModes() { if ($('modes').hidden) return; $('modes').hidden = true; if (enJeu) return; envoyerReglages(); }
+function envoyerReglages() { // en ligne, tout part au serveur à la fermeture
+  if (!table) { peindreReglages(); mesurer(); vitrine(); return S.cadrer(0); } const v = L.vue; if (hote() && JSON.stringify([reg.mode, fouChoisi(), options()]) !== JSON.stringify([v.mode, v.fou, v.options])) agir('mode', { mode: reg.mode, fou: fouChoisi(), options: options() }).catch(x => souci(x.message));
+}
+const reprendreReglages = () => { if (!table || !hote()) return; const v = L.vue; reg.mode = v.mode; if (v.fou) Object.assign(reg.fou, v.fou); reg.regles = { ...v.options.regles }; reg.niveau = v.options.niveau; reg.but = v.options.but; }; // l'hôte repart de ce que tout le monde voit
+document.querySelectorAll('.ouvre-mode').forEach(b => { b.onclick = () => { reprendreReglages(); ouvrirModes(); }; }); $('regles-mode').onclick = () => { $('menu').hidden = true; ouvrirModes(); }; $('modes-fini').onclick = fermerModes;
 $('modes').addEventListener('click', ev => { if (ev.target.id === 'modes') return fermerModes(); if (ev.target.closest('#regler-fou')) return ouvrirFou(); const b = ev.target.closest('[data-mode]'); if (!b || b.disabled) return; reg.mode = b.dataset.mode; noter(); jouerSon('carte'); peindreModes(); }); // en ligne, le choix part au serveur à la fermeture
 $('fou-fini').onclick = fermerFou; $('fou').addEventListener('click', ev => { if (ev.target.id === 'fou') fermerFou(); });
+// Réglages : soirée, force des robots et règles. Seules les règles qui comptent dans le mode choisi s'affichent
+function peindreOptions() {
+  const fige = table && !hote(), o = optionsVues(), F = fige ? { ...o, regles: o.regles || {} } : reg, m = modeVu(), M = fige ? m : reg.mode, eq = table ? L.vue.equipe : reg.equipe, E = { regles: F.regles };
+  const seg = (k, L, v) => `<div class="seg" role="group">${L.map(([id, nom]) => `<button data-k="${k}" data-id="${id ?? ''}" aria-pressed="${id === v}" ${fige ? 'disabled' : ''}>${nom}</button>`).join('')}</div>`;
+  const utile = ([k, x]) => (M === 'hasard' || x.modes.includes(M)) && (k !== 'echange' || eq) && (!x.si || opt(E, x.si[0]) === x.si[1]), R = Object.entries(OPTIONS).filter(utile), G = [...new Set(R.map(([, x]) => x.groupe))];
+  $('options-corps').innerHTML = `${fige ? "<p>Seul l'hôte peut changer ces réglages.</p>" : ''}<h3>Soirée</h3>${seg('but', [[null, 'Une partie'], ...BUTS.map(n => [n, n + ' victoires'])], F.but)}<p>${F.but ? `Les parties s'enchaînent. Le premier à ${F.but} victoires gagne la soirée, avec un podium à la fin.` : 'Une seule partie, sans suite.'}</p>
+    <h3>Joueurs automatiques</h3>${seg('niveau', Object.entries(NIVEAUX).map(([id, x]) => [id, x[0]]), F.niveau)}<p>${NIVEAUX[F.niveau][1]}</p>
+    ${!fige && reglesPropres(F.regles) ? '<button class="creux" id="nos-regles">Remettre nos règles</button>' : ''}${G.map(g => `<h3>${g}</h3>${R.filter(([, x]) => x.groupe === g).map(([k, x]) => { const v = opt(E, k); return `<div class="regle ${v !== x.defaut ? 'change' : ''}"><b>${x.nom}</b>${seg(k, Object.entries(x.choix).map(([id, c]) => [id, c[0]]), v)}<small>${x.choix[v][1]}</small></div>`; }).join('')}`).join('')}`;
+}
+$('options-corps').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b || b.disabled) return; const { k, id } = b.dataset; if (b.id === 'nos-regles') reg.regles = {}; else if (k === 'but') reg.but = butPropre(id); else if (k === 'niveau') reg.niveau = id; else reg.regles = reglesPropres({ ...reg.regles, [k]: id }) || {};
+  noter(); jouerSon('carte'); const z = $('options-jeu').firstElementChild, y = z.scrollTop, haut = k && b.getBoundingClientRect().top; peindreOptions(); z.scrollTop = y; const n = k && $('options-corps').querySelector(`[data-k="${k}"][data-id="${id}"]`); if (n) { z.scrollTop += n.getBoundingClientRect().top - haut; n.focus({ preventScroll: true }); } // la ligne touchée ne bouge pas
+});
+const ouvrirOptions = () => { reprendreReglages(); peindreOptions(); $('options-jeu').hidden = false; $('options-jeu').firstElementChild.scrollTop = 0; }, fermerOptions = () => { $('options-jeu').hidden = true; envoyerReglages(); };
+document.querySelectorAll('.ouvre-options').forEach(b => { b.onclick = ouvrirOptions; }); $('options-fini').onclick = fermerOptions; $('options-jeu').addEventListener('click', ev => { if (ev.target.id === 'options-jeu') fermerOptions(); });
+// Fiche des cartes : en partie elle suit le mode, les règles et l'événement de la main ; à l'accueil, les réglages choisis
+function ouvrirCartes() {
+  const x = enJeu ? e : { mode: reel(modeVu()), regles: optionsVues().regles, equipe: table ? L.vue.equipe : reg.equipe }, main = new Set(enJeu && !guide && moi >= 0 && !enDonne ? e.j[moi]?.main.filter(Boolean).map(c => c.r) : []), v = evenement(x);
+  $('cartes-corps').innerHTML = `${v ? `<p class="bandeau">${dessin(x.evt)}<span><b>${v[0]}</b> ${v[1]}</span></p>` : ''}<ul class="fiches">${ficheCartes(x).map(([R, nom, texte]) => `<li><span class="jeu">${R.map((r, i) => `<i class="${i % 2 ? 'r' : ''} ${main.has(r) ? 'main' : ''}">${r}</i>`).join('')}</span><div><b>${nom}</b><span>${texte}</span></div></li>`).join('')}</ul>${main.size ? '<p class="legende">Entourées : les cartes de ta main.</p>' : ''}<h3>Bon à savoir</h3><dl>${savoir(x).map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join('')}</dl>`;
+  $('menu').hidden = true; $('cartes').hidden = false; $('cartes').firstElementChild.scrollTop = 0;
+}
+for (const i of ['voir-cartes', 'aide-cartes', 'menu-cartes']) $(i).onclick = ouvrirCartes; $('cartes-fermer').onclick = () => { $('cartes').hidden = true; }; $('cartes').addEventListener('click', ev => { if (ev.target.id === 'cartes') $('cartes').hidden = true; });
 $('donne').onclick = () => { // ce qui vaut pour cette main
   const s = (e.donneur + 1) % e.n, L = [[PAQUET, `${cEst(e.donneur) ? 'Tu distribues' : nomDe(e.donneur) + ' distribue'}, main ${e.mode === 'chute' ? e.manche : e.donne + ' sur ' + nbDonnes(e.n)}`, `${cEst(s) ? 'Tu as commencé' : nomDe(s) + ' a commencé'} cette main. Le donneur change quand le paquet est terminé.`]];
   if (e.mode && e.mode !== 'classique') L.push([dessin(e.mode), MODES[e.mode].nom, MODES[e.mode].texte]); if (e.mode === 'chute' && e.tremble.length) L.push([dessin('chute'), `${e.tremble.length} trous vont tomber`, 'Ils partent à la prochaine distribution, avec les pions posés dessus.']);
@@ -471,7 +526,7 @@ async function entrerSalon(f) { // évite les doubles appuis et montre l'erreur 
   if ($('porte').classList.contains('occupe')) return; if (brut(0) === 'Toi') { souci('Écris ton prénom, les autres te reconnaîtront'); return $('pseudo').focus(); }
   $('porte').classList.add('occupe'); souci('Connexion…'); try { await f(); souci(''); if (L.vue.statut === 'salon') accueil(); else lancerEnLigne(false); } catch (x) { souci(x.message); } finally { $('porte').classList.remove('occupe'); }
 }
-$('creer').onclick = () => entrerSalon(() => creer({ ...profil(), n: reg.n, groupe: amis.actif()?.code || null, fou: fouChoisi(), mode: reg.mode, grand: grandPlateau() }).then(() => reg.equipe ? agir('format', { equipe: true }) : null));
+$('creer').onclick = () => entrerSalon(() => creer({ ...profil(), n: reg.n, groupe: amis.actif()?.code || null, fou: fouChoisi(), mode: reg.mode, options: options(), grand: grandPlateau() }).then(() => reg.equipe ? agir('format', { equipe: true }) : null));
 $('porte').addEventListener('submit', ev => { ev.preventDefault(); const c = $('code').value; if (c.length !== 5) return souci('Le code fait 5 lettres'); $('code').blur(); entrerSalon(() => rejoindre(c, profil())); });
 async function retrouver(direct, seul = false) { // seul : au lancement de l'app, sans que personne ne l'ait demandé
   try { souci('Connexion…'); await reprendre(); souci(''); if (!reg.ligne) return; if (L.vue.statut === 'salon') accueil(); else if (direct && !(seul && L.vue.statut === 'fini')) lancerEnLigne(false); else { fermer(); L.vue = null; peindreReglages(); } } catch (x) { if (!x.reseau) oublier(); if (reg.ligne) souci(x.reseau ? x.message : 'Cette partie n\'existe plus'); peindreReglages(); } }
@@ -484,50 +539,50 @@ L.surVue = v => {
   if (!table || enJeu) return; if (v.statut !== 'salon') return lancerEnLigne(true); S.habiller(habits()); vitrine(); peindreReglages(); mesurer(); S.cadrer(0); };
 L.surLien = p => { if (enJeu && table) $('partie').classList.toggle('perdu', p); };
 
-const etatDe = v => ({ v: 3, equipe: v.etat.equipe, phase: v.etat.phase, dons: v.etat.dons, recu: v.etat.recu && v.etat.j.map((_, j) => j === v.moi ? v.etat.recu : null), bilan: v.etat.bilan, donneur: v.etat.donneur ?? -1, donne: v.etat.donne ?? 1, fou: v.etat.fou, evt: v.etat.evt, pieges: v.etat.pieges || [], jokers: v.etat.jokers, perdus: v.etat.perdus, bis: v.etat.bis, mode: v.etat.mode, tombes: v.etat.tombes || [], tremble: v.etat.tremble || [], plans: v.etat.plans, ligne: true, n: v.n, L: v.etat.L, tour: v.etat.tour, manche: v.etat.manche, gagnant: v.etat.gagnant, pioche: Array(v.etat.pioche), h: v.etat.j.map((_, j) => j === v.moi), j: v.etat.j.map((x, j) => ({ billes: [...x.billes], abris: x.abris && [...x.abris], main: j === v.moi ? [...v.etat.main] : x.main ? [...x.main] : Array(x.cartes).fill(null) })) });
+const etatDe = v => ({ v: 3, equipe: v.etat.equipe, phase: v.etat.phase, dons: v.etat.dons, recu: v.etat.recu && v.etat.j.map((_, j) => j === v.moi ? v.etat.recu : null), bilan: v.etat.bilan, donneur: v.etat.donneur ?? -1, donne: v.etat.donne ?? 1, fou: v.etat.fou, evt: v.etat.evt, pieges: v.etat.pieges || [], jokers: v.etat.jokers, perdus: v.etat.perdus, bis: v.etat.bis, mode: v.etat.mode, regles: v.etat.regles, tombes: v.etat.tombes || [], tremble: v.etat.tremble || [], plans: v.etat.plans, ligne: true, n: v.n, L: v.etat.L, tour: v.etat.tour, manche: v.etat.manche, gagnant: v.etat.gagnant, pioche: Array(v.etat.pioche), h: v.etat.j.map((_, j) => j === v.moi), j: v.etat.j.map((x, j) => ({ billes: [...x.billes], abris: x.abris && [...x.abris], main: j === v.moi ? [...v.etat.main] : x.main ? [...x.main] : Array(x.cartes).fill(null) })) });
 const bouton = (t, f) => { $('aide').textContent = t; $('aide').hidden = !t; $('aide').onclick = f; };
 async function lancerEnLigne(depuisDebut) {
   const id = ++partie, la = () => id === partie, allure = () => VITESSES[reg.vitesse][1]; table = true; resoudre = null; an = null; e = etatDe(L.vue); moi = L.vue.moi; vus = []; total = 0; journal.length = 0; enJeu = true;
-  const joue = j => e.mode !== 'chute' || enVie(e, j) || (e.equipe && enVie(e, partenaire(e, j))), phaseDonne = () => (e.equipe && e.mode !== 'chute') || e.evt === 'cadeau' ? 'echange' : null;
+  const joue = j => e.mode !== 'chute' || enVie(e, j) || (e.equipe && enVie(e, partenaire(e, j))), phaseDonne = () => echangeDu(e) ? 'echange' : null;
   const distribue = k => { e.j.forEach((x, j) => { x.main = !joue(j) ? [] : j === moi ? [...L.vue.etat.main] : e.evt === 'table' && L.vue.etat.j[j].main ? [...L.vue.etat.j[j].main] : Array(k).fill(null); }); };
-  const remettre = ev => { e.gagnant = -1; e.fou = L.vue.fou; e.evt = ev.evt ?? null; e.pieges = ev.pieges || []; e.jokers = Array(e.n).fill(0); e.perdus = Array(e.n).fill(null); e.bis = -1; e.tombes = []; e.tremble = ev.tremble || []; e.plans = null; e.j.forEach(x => { x.abris = Array(4).fill(false); }); e.phase = phaseDonne(); e.recu = null; S.pieges([]); ev.billes.forEach((b, j) => { e.j[j].billes = [...b]; }); distribue(ev.donne); if (ev.tirage) { enDonne = true; e.donneur = ev.donneur; e.donne = ev.num; } $('fin').hidden = true; S.vider(); $('fil').textContent = ''; journal.length = 0; };
-  const debut = depuisDebut && L.coups.findLast(c => c.debut); enDonne = false; S.donneur(-1); let fait = debut ? debut.s : L.vue.seq; if (debut) remettre(debut); const ouvrir = async ev => !ev.tirage || await tirage(ev.tirage, la) && await distribution(la, true);
+  const remettre = ev => { e.gagnant = -1; e.fou = L.vue.etat.fou; e.evt = ev.evt ?? null; e.pieges = ev.pieges || []; e.jokers = Array(e.n).fill(0); e.perdus = Array(e.n).fill(null); e.bis = -1; e.tombes = []; e.tremble = ev.tremble || []; e.plans = null; e.j.forEach(x => { x.abris = Array(4).fill(false); }); e.phase = phaseDonne(); e.recu = null; S.pieges([]); ev.billes.forEach((b, j) => { e.j[j].billes = [...b]; }); distribue(ev.donne); if (ev.tirage) { enDonne = true; e.donneur = ev.donneur; e.donne = ev.num; } $('fin').hidden = true; S.vider(); $('fil').textContent = ''; journal.length = 0; };
+  const debut = depuisDebut && L.coups.findLast(c => c.debut); enDonne = false; S.donneur(-1); let fait = debut ? debut.s : L.vue.seq; if (debut) remettre(debut); const ouvrir = async ev => !ev.tirage || await ouverture(la) && await tirage(ev.tirage, la) && await distribution(la, true);
   S.montrer([]); S.vider(); S.habiller(habits()); S.pieges([]); batir(e); if (debut) S.trembler([]); S.pieges(debut ? [] : e.pieges || []); S.tourner(moi, 0); S.placer(e); S.pioche(.8); ecran(true); afficher(); dire('La partie commence'); bouton(''); S.cadrer(900); if (!enDonne) S.donneur(e.donneur); await attente(900); if (!la()) return; if (debut && !await ouvrir(debut)) return;
   while (la()) {
     const ev = L.coups.find(c => c.s === fait + 1);
     if (ev) { // rejouer à l'écran ce que le serveur a validé, un coup après l'autre
       S.vitesse(L.vue.seq - fait > 9 ? Math.min(.3, allure()) : allure()); bouton('');
-      if (ev.debut) { remettre(ev); if (e.mode === 'chute') { batir(e); S.trembler([]); } S.placer(e); afficher(); dire('Nouvelle partie'); fait = ev.s; S.cadrer(); await attente(700); if (!la() || !await ouvrir(ev)) return; continue; }
+      if (ev.debut) { e = etatDe(L.vue); remettre(ev); batir(e); S.trembler([]); S.placer(e); afficher(); dire('Nouvelle partie'); fait = ev.s; S.cadrer(); await attente(700); if (!la() || !await ouvrir(ev)) return; continue; }
       if (ev.troc) { e.phase = null; e.dons = null; e.j[moi].main = [...L.vue.etat.main]; e.recu = e.j.map((_, j) => j === moi ? L.vue.etat.recu : null); fait = ev.s; annoncer(-1, e.evt === 'cadeau' ? 'Chacun a passé une carte au suivant' : 'Les partenaires ont échangé leurs cartes'); jouerSon('carte'); await S.passer(e.j.map((_, j) => [j, receveur(e, j)]), moi); if (!la()) return; await montrerRecues(); if (!la()) return; continue; }
       if (ev.plans) { e.phase = 'file'; e.plans = null; an = null; afficher(); fait = ev.s; if (!await reveler(ev.plans, la)) return; continue; }
-      if (ev.pouvoir) { const { j, pouvoir: x } = ev, b = e.perdus?.[j]?.b; fait = ev.s; e.tour = j; S.tour(j); an = null; if (e.jokers[j] > 0) e.jokers[j]--; if (x.t === 'rejouer') e.bis = j; if (x.t === 'retour' && e.perdus[j]) { e.j[j].billes[b] = e.perdus[j].p; e.perdus[j] = null; } if (x.t === 'voler') { e.j[j].main.push(null); e.j[x.k].main.pop(); if (moi === j || moi === x.k) { const V = L.vue.etat.main; if (V.length === e.j[moi].main.length) e.j[moi].main = [...V]; else if (moi === j) e.j[moi].main.pop(); } } if (!await animerPouvoir(j, { ...x, b }, la)) return; continue; }
-      const { j, c } = ev, cartes = Object.assign([...ev.cartes], { rate: !!ev.rate }), m = e.j[j].main, main = j === moi; e.phase = null; e.tour = j; S.tour(j); an = null; afficher(); if (!main) { dire('Au tour ' + de(j)); await pause(200); if (!la()) return; }
+      if (ev.pouvoir) { const { j, pouvoir: x } = ev, b = e.perdus?.[j]?.b; fait = ev.s; e.tour = j; nouveauTour(j, id + ':' + (ev.s - 1)); an = null; if (e.jokers[j] > 0) e.jokers[j]--; if (x.t === 'rejouer') e.bis = j; if (x.t === 'retour' && e.perdus[j]) { e.j[j].billes[b] = e.perdus[j].p; e.perdus[j] = null; } if (x.t === 'voler') { e.j[j].main.push(null); e.j[x.k].main.pop(); if (moi === j || moi === x.k) { const V = L.vue.etat.main; if (V.length === e.j[moi].main.length) e.j[moi].main = [...V]; else if (moi === j) e.j[moi].main.pop(); } } if (!await animerPouvoir(j, { ...x, b }, la)) return; continue; }
+      const { j, c } = ev, cartes = Object.assign([...ev.cartes], { rate: !!ev.rate }), m = e.j[j].main, main = j === moi; e.phase = null; e.tour = j; nouveauTour(j, id + ':' + (ev.s - 1)); an = null; afficher(); if (!main) { dire('Au tour ' + de(j)); await pause(200); if (!la()) return; }
       if (c) bouger(e, j, c); if (main || m[0]) for (const x of cartes) { const k = m.findIndex(y => y?.r === x.r && y.s === x.s); if (k >= 0) m.splice(k, 1); } else m.length = Math.max(0, m.length - cartes.length);
       afficher(); e.fait = ev.s; if (!await animer(j, c, cartes, ev.par, main, la, ev.s)) return; S.placer(e);
       if (ev.chute) { e.dernier = ev.chute.dernier; if (e.dernier) { await pause(300); if (!la() || !await ecrouler(la)) return; tomberPourDeBon(e.dernier); } e.tombes = ev.chute.tombes; e.tremble = ev.chute.tremble; S.placer(e); } if (e.mode === 'chute') e.j.forEach((x, k) => { if (!joue(k)) x.main = []; });
       if (ev.donne) { e.evt = ev.evt ?? null; e.pieges = ev.pieges || []; e.bis = -1; distribue(ev.donne); e.recu = null; e.phase = phaseDonne(); e.donneur = ev.donneur ?? -1; e.donne = ev.num ?? 1; e.pioche = Array(L.vue.etat.pioche); if (!await distribution(la)) return; } fait = ev.s; await pause(main ? 260 : 170); continue;
     }
     S.vitesse(allure()); const v = L.vue; e = etatDe(v); enDonne = false; S.donneur(e.donneur); S.pieges(e.pieges); moi = v.moi; fait = v.seq; S.placer(e); S.pioche(Math.max(.1, v.etat.pioche / (52 * REGLES.paquets(e.n)))); an = null; afficher(); const neuf = x => x.seq !== fait;
-    S.tour(v.statut === 'fini' || e.phase ? -1 : e.tour);
+    if (v.statut === 'fini' || e.phase) S.tour(-1); else nouveauTour(e.tour, id + ':' + fait);
     if (v.statut === 'fini') {
-      S.cadrer(); S.victoire(); jouerSon('victoire'); dire('Partie terminée'); await attente(2600); if (!la()) return; const h = hote(); $('rejouer').hidden = !h; $('suite').hidden = h; $('suite').textContent = `${v.sieges[v.hote]?.nom || "L'hôte"} peut relancer une partie`; if (!neuf(L.vue)) montrerFin();
+      S.cadrer(); S.victoire(); jouerSon('victoire'); dire('Partie terminée'); await attente(2600); if (!la()) return; const h = hote(); $('rejouer').hidden = !h; $('suite').hidden = h; $('suite').textContent = `${v.sieges[v.hote]?.nom || "L'hôte"} peut ${enCours(v.soiree) ? 'lancer la manche suivante' : v.soiree ? 'relancer une soirée' : 'relancer une partie'}`; if (!neuf(L.vue)) montrerFin();
       await attendreQue(neuf); continue;
     }
     if (v.sieges[moi].absent) { dire('Ta place joue toute seule'); bouton('Reprendre', () => { bouton(''); agir('revenir').catch(x => dire(x.message)); }); await attendreQue(x => neuf(x) || !x.sieges[moi].absent); bouton(''); continue; }
     if (e.phase === 'echange') {
-      if (!v.etat.monDon) { navigator.vibrate?.(60); const r = await Promise.race([choisirCartes(), attendreQue(x => neuf(x) || !!x.etat.monDon || x.sieges[moi].absent).then(() => null)]); if (!la()) return; if (!r) { if (don) finirDon(null); continue; } dire('Cartes données'); try { await agir('donner', { manche: v.etat.manche, cartes: r }); } catch (x) { if (!la()) return; dire(x.message); await attente(1400); await rafraichir().catch(() => {}); } continue; }
+      if (!v.etat.monDon) { vibrer(60); const r = await Promise.race([choisirCartes(), attendreQue(x => neuf(x) || !!x.etat.monDon || x.sieges[moi].absent).then(() => null)]); if (!la()) return; if (!r) { if (don) finirDon(null); continue; } dire('Cartes données'); try { await agir('donner', { manche: v.etat.manche, cartes: r }); } catch (x) { if (!la()) return; dire(x.message); await attente(1400); await rafraichir().catch(() => {}); } continue; }
       const manque = v.etat.dons.map((d, j) => d ? null : nomDe(j)).filter(Boolean), t = setTimeout(() => { if (la() && !neuf(L.vue)) bouton('Jouer à leur place', () => { bouton(''); agir('remplacer').catch(x => dire(x.message)); }); }, 45000); dire(`On attend ${liste(manque)}`); const nb = manque.length; await attendreQue(x => neuf(x) || (x.etat.dons || []).filter(d => !d).length !== nb); clearTimeout(t); bouton(''); continue;
     }
     if (e.phase === 'plans') { // tous ensemble : mon coup part en secret, puis on attend les autres
       const cartes = e.j[moi].main.length;
       if (cartes && !e.plans[moi]) {
-        if (document.hidden || !document.hasFocus()) jouerSon('sortie'); navigator.vibrate?.(60); const fini = x => neuf(x) && x.etat.phase !== 'plans' || x.coups.some(c => c.s > fait) || !!x.etat.plans?.[moi] || x.sieges[moi].absent, r = await Promise.race([coince(moi) ? jeterSeul(moi) : attendre(), attendreQue(fini).then(() => null)]); if (!la()) return; if (!r) { finir(null); continue; }
+        if (document.hidden || !document.hasFocus()) jouerSon('sortie'); vibrer(60); const fini = x => neuf(x) && x.etat.phase !== 'plans' || x.coups.some(c => c.s > fait) || !!x.etat.plans?.[moi] || x.sieges[moi].absent, r = await Promise.race([coince(moi) ? jeterSeul(moi) : attendre(), attendreQue(fini).then(() => null)]); if (!la()) return; if (!r) { finir(null); continue; }
         const k = r.c ? an.possibles[r.i].indexOf(r.c) : 0; an = null; afficher(); dire('Coup préparé'); try { await agir('planifier', { manche: e.manche, cartes, i: r.i === 'toutes' ? 0 : r.i, k }); } catch (x) { if (!la()) return; dire(x.message); await attente(1400); await rafraichir().catch(() => {}); } continue;
       }
       const reste = x => (x.etat.plans || []).filter((d, j) => !d && x.etat.j[j].cartes).length, nb = reste(v), t = setTimeout(() => { if (la() && !neuf(L.vue)) bouton('Jouer à leur place', () => { bouton(''); agir('remplacer').catch(x => dire(x.message)); }); }, 45000); dire(`${cartes ? 'Coup prêt. ' : ''}On attend ${liste(e.j.map((_, j) => prepare(j) ? nomDe(j) : null).filter(Boolean))}`); await attendreQue(x => neuf(x) || reste(x) !== nb); clearTimeout(t); bouton(''); continue;
     }
     if (e.tour === moi) {
-      if (reg.suivre) S.cadrer(500); if (document.hidden || !document.hasFocus()) jouerSon('sortie'); navigator.vibrate?.(60);
+      if (reg.suivre) S.cadrer(500); if (document.hidden || !document.hasFocus()) jouerSon('sortie');
       const r = await Promise.race([attendre(), attendreQue(neuf).then(() => null)]); if (!la()) return; if (!r) { finir(null); continue; }
       if (r.pouvoir) { an = null; afficher(); dire('Joker !'); try { await agir('pouvoir', { seq: fait, ...r.pouvoir }); } catch (x) { if (!la()) return; dire(x.message); await attente(1400); await rafraichir().catch(() => {}); } continue; }
       const k = r.c ? an.possibles[r.i].indexOf(r.c) : 0; an = null; afficher(); dire('Tu joues'); try { await agir('jouer', { seq: fait, i: r.i, k }); } catch (x) { if (!la()) return; dire(x.message); await attente(1400); await rafraichir().catch(() => {}); } continue;
@@ -540,7 +595,7 @@ async function lancerEnLigne(depuisDebut) {
 async function demarrer(d) {
   try { S = creerScene($('vue3d')); } catch (x) { console.error(x); $('voile').textContent = "La 3D n'est pas disponible sur cet appareil."; return; }
   await Promise.race([Promise.all(['400 40px Caprasimo', '600 40px Figtree', '700 40px Figtree'].map(f => document.fonts.load(f))).catch(() => {}), attente(2500)]); await attente(30);
-  const sauve = d?.e?.ligne ? null : d?.e || lire('partie', null); if (sauve?.v === 3 && sauve.gagnant < 0 && sauve.j?.length === sauve.n && (sauve.mode === 'chute' || [sauve.n, Math.max(sauve.n, REGLES.brasMin)].includes(bras(sauve)))) e = { tombes: [], tremble: [], ...sauve };
+  const sauve = d?.e?.ligne ? null : d?.e || lire('partie', null); if (sauve?.v === 3 && (sauve.gagnant < 0 || enCours(sauve.soiree)) && sauve.j?.length === sauve.n && (sauve.mode === 'chute' || [sauve.n, Math.max(sauve.n, REGLES.brasMin)].includes(bras(sauve)))) e = { tombes: [], tremble: [], ...sauve };
   const lien = disponible && new URLSearchParams(location.search).get('p')?.toUpperCase(); if (lien && /^[A-Z]{5}$/.test(lien)) { reg.ligne = true; $('code').value = lien; history.replaceState(null, '', location.pathname); } const invite = disponible && new URLSearchParams(location.search).get('g')?.toUpperCase(); if (invite && /^[A-Z]{6}$/.test(invite)) { reg.ligne = true; history.replaceState(null, '', location.pathname); } if (!disponible) reg.ligne = false;
   S.habiller(habits()); S.choisirBiome(reg.biome); S.vitesse(VITESSES[reg.vitesse][1]); S.vue(reg.dessus); activer(reg.son); choisirAmbiance(reg.biome); peindreReglages(); const ajuster = () => { mesurer(); if (enJeu && e) { elaguer(); afficher(); } }; addEventListener('resize', ajuster); new ResizeObserver(ajuster).observe($('vue3d')); new ResizeObserver(() => { if (!enJeu) mesurer(); }).observe($('choix')); screen.orientation?.addEventListener?.('change', () => setTimeout(ajuster, 350)); // certaines tablettes annoncent leur nouvelle taille en retard
   if (d?.enJeu && e && !e.ligne) lancer(e); else accueil(); if (L.session?.fini && Date.now() - L.session.fini > 3 * 36e5) oublier(); if (reg.ligne && L.session && (!lien || lien === L.session.code)) retrouver(true, true); else if (reg.ligne) peindreReglages(); await attente(80); $('voile').classList.add('clair'); if (invite && reg.ligne) amis.ouvrir(invite); else if (premiere && !lien && !enJeu) $('bienvenue').hidden = false;

@@ -28,6 +28,13 @@ Puis les étapes 3 et 4.
 
 `MODES` (`docs/regles.js`) : Classique, Toc fou, Tout s'effondre (`chute` : pions perdus, trous qui tombent à chaque main, réglages dans `CHUTE`) et Tous ensemble (`ensemble` : coups préparés en secret puis joués par ordre de carte). Chaque mode a son classement.
 
+## Réglages, robots et soirée
+
+- Règles réglables : `OPTIONS` dans `docs/regles.js`. Le premier choix de chaque option est la règle de la maison ; l'état de la partie ne garde que ce qui change (`e.regles`), lu par `opt(e, id)` et `carte(e, rang)`.
+- Robots : `NIVEAUX`, et `choisir` / `reflechir` dans `docs/moteur.js`. Ils ne regardent jamais la main des autres.
+- Soirée : `docs/soiree.js`, partagé avec le serveur. Le mode « Au hasard » est tiré avant chaque partie.
+- Fiche des cartes : textes dans `docs/cartes.js`, adaptés aux règles et au mode.
+
 ## Toc fou
 
 Mode facultatif : événements, trous piégés et vengeance. Textes et réglages dans `FOU` (`docs/regles.js`), règles dans `docs/moteur.js`, dessins et noms par biome dans `docs/fou.js`.

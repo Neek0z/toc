@@ -2,7 +2,8 @@
 // Appel : POST { action, code?, jeton?, ... }  ->  { vue } ou { erreur }
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { analyser, attendus, choisir, choisirDon, choisirPouvoir, donner, executer, fouPropre, jouer, nouvelle, planifier, pouvoir } from './moteur.js';
-import { MODES, REGLES, VERSION } from './regles.js';
+import { FOU_DEPART, MODES, NIVEAUX, REGLES, reglesPropres, VERSION } from './regles.js';
+import { butPropre, clore, enCours, ouvrir, tirerMode } from './soiree.js';
 import { classement, memeNom, resultat } from './classement.js';
 
 const ENTETES = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -11,7 +12,7 @@ const ATTENTE = Number(Deno.env.get('TOC_ATTENTE') ?? 40), GARDES = 80; // secon
 class Refus extends Error {}
 type Siege = { nom: string; formes: Record<string, string>; cle: string | null; absent?: boolean; hote?: boolean };
 // deno-lint-ignore no-explicit-any
-type Partie = { code: string; statut: string; n: number; equipe: boolean; fou: any; mode: string; grand: boolean; groupe: { code: string; nom: string } | null; sieges: Siege[]; etat: any; coups: any[]; seq: number; version: number; maj: string };
+type Partie = { code: string; statut: string; n: number; equipe: boolean; fou: any; mode: string; options: any; soiree: any; grand: boolean; groupe: { code: string; nom: string } | null; sieges: Siege[]; etat: any; coups: any[]; seq: number; version: number; maj: string };
 
 function cleSecrete() { // nouvelles clés d'abord, ancienne clé service_role en secours
   try { const k = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}'); const v = k.default ?? Object.values(k)[0]; if (v) return v as string; } catch { /* format inattendu */ }
@@ -25,6 +26,11 @@ const empreinte = async (t: string) => [...new Uint8Array(await crypto.subtle.di
 const nomPropre = (x: unknown, max = 12, vide = 'Il faut un prénom') => { const t = String(x ?? '').replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max).trim(); if (!t) throw new Refus(vide); return t; };
 const formesPropres = (x: unknown) => Object.fromEntries(Object.entries(x && typeof x === 'object' ? x : {}).filter(([k, v]) => /^[a-z]{1,16}$/.test(k) && typeof v === 'string' && /^[a-z]{1,16}$/.test(v)).slice(0, 12)) as Record<string, string>;
 const modePropre = (x: unknown) => (typeof x === 'string' && Object.keys(MODES).includes(x) ? x : 'classique');
+const choixMode = (x: unknown) => (x === 'hasard' ? 'hasard' : modePropre(x)); // mode demandé ; « hasard » est tiré au début de chaque partie
+const fouPour = (mode: string, x: unknown) => (mode === 'fou' || mode === 'hasard' ? fouPropre(x) : null);
+// Réglages de la table : règles changées, force des joueurs automatiques, victoires à atteindre pour une soirée
+// deno-lint-ignore no-explicit-any
+const optionsPropres = (x: any) => ({ regles: reglesPropres(x?.regles), niveau: typeof x?.niveau === 'string' && Object.hasOwn(NIVEAUX, x.niveau) ? x.niveau : 'normal', but: butPropre(x?.but) });
 const vide = (): Siege => ({ nom: '', formes: {}, cle: null }), presents = (p: Partie) => p.sieges.filter((s) => s.cle).length;
 const hoteDe = (p: Partie) => { const j = p.sieges.findIndex((s) => s.cle && s.hote); return j >= 0 ? j : p.sieges.findIndex((s) => s.cle); };
 const nomLibre = (p: Partie, nom: string, moi = -1) => { if (p.sieges.some((s, j) => j !== moi && s.cle && memeNom(s.nom) === memeNom(nom))) throw new Refus(`Il y a déjà ${nom} dans la partie : ajoute une lettre`); return nom; };
@@ -34,9 +40,9 @@ const automatique = (p: Partie, j: number) => !p.sieges[j]?.cle || !!p.sieges[j]
 function vue(p: Partie, moi: number, depuis = -1) {
   const e = p.etat;
   return {
-    code: p.code, statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, mode: modePropre(p.mode), grand: p.grand !== false, groupe: p.groupe ?? null, version: p.version, seq: p.seq, moi, hote: hoteDe(p),
+    code: p.code, statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, mode: choixMode(p.mode), options: optionsPropres(p.options), soiree: p.soiree ?? null, grand: p.grand !== false, groupe: p.groupe ?? null, version: p.version, seq: p.seq, moi, hote: hoteDe(p),
     sieges: p.sieges.map((s) => ({ nom: s.nom, formes: s.formes, humain: !!s.cle, absent: !!s.absent })),
-    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, fou: e.fou ?? null, mode: e.mode ?? 'classique', tombes: e.tombes ?? [], tremble: e.tremble ?? [], plans: e.plans?.map((x: unknown) => !!x) ?? null, evt: e.evt ?? null, pieges: e.pieges ?? [], jokers: e.jokers ?? null, perdus: e.perdus ?? null, bis: e.bis ?? -1, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === 'fini' ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, abris: x.abris ?? null, cartes: x.main.length, ...(e.evt === 'table' ? { main: x.main } : {}) })) }, // « Cartes sur table » : seul cas où les mains sont montrées
+    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, fou: e.fou ?? null, mode: e.mode ?? 'classique', regles: e.regles ?? null, tombes: e.tombes ?? [], tremble: e.tremble ?? [], plans: e.plans?.map((x: unknown) => !!x) ?? null, evt: e.evt ?? null, pieges: e.pieges ?? [], jokers: e.jokers ?? null, perdus: e.perdus ?? null, bis: e.bis ?? -1, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === 'fini' ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, abris: x.abris ?? null, cartes: x.main.length, ...(e.evt === 'table' ? { main: x.main } : {}) })) }, // « Cartes sur table » : seul cas où les mains sont montrées
     coups: p.coups.filter((c) => c.s > depuis),
   };
 }
@@ -75,7 +81,10 @@ const signalerEchange = (p: Partie) => { p.coups.push({ s: ++p.seq, troc: true }
 // deno-lint-ignore no-explicit-any
 function commencer(p: Partie) {
   const pris = new Set(p.sieges.map((s) => s.nom)), libres = PRENOMS.filter((x) => !pris.has(x));
-  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, p.fou, p.grand !== false, modePropre(p.mode)); p.etat.qui = p.sieges.map((s) => (s.cle ? s.nom : null)); p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, evt: p.etat.evt, pieges: p.etat.pieges, tremble: p.etat.tremble, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
+  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); 
+  const o = optionsPropres(p.options), vus = p.soiree ? p.soiree.manches.map((m: { mode: string }) => m.mode) : p.etat ? [p.etat.mode] : [], mode = p.mode === 'hasard' ? tirerMode(vus) : modePropre(p.mode);
+  if (!o.but) p.soiree = null; else if (!enCours(p.soiree) || p.soiree.but !== o.but || p.soiree.victoires.length !== p.n) p.soiree = ouvrir(o.but, p.n, p.equipe);
+  p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, mode !== 'fou' ? null : p.mode === 'hasard' ? p.fou ?? FOU_DEPART : p.fou, p.grand !== false, mode, { regles: o.regles, niveau: o.niveau }); p.etat.qui = p.sieges.map((s) => (s.cle ? s.nom : null)); p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, evt: p.etat.evt, pieges: p.etat.pieges, tremble: p.etat.tremble, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
 }
 
 function taille(p: Partie, n: number) { // change le nombre de places sans perdre personne ; en équipe, toujours 4, 6 ou 8
@@ -110,8 +119,8 @@ const derniers = new Map<string, number>(); // dernière réaction de chaque jou
 // Lit, modifie, réécrit ; recommence si quelqu'un a écrit entre-temps
 async function modifier(code: unknown, f: (p: Partie) => unknown) {
   for (let essai = 0; essai < 6; essai++) {
-    const p = await lire(code), avant = p.version, statut = p.statut; if ((await f(p)) === false) return p; p.version++;
-    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, mode: modePropre(p.mode), grand: p.grand !== false, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: new Date().toISOString() }).eq('code', p.code).eq('version', avant).select('code');
+    const p = await lire(code), avant = p.version, statut = p.statut; if ((await f(p)) === false) return p; p.version++; if (statut === 'jeu' && p.statut === 'fini' && p.soiree) clore(p.soiree, p.etat);
+    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, mode: choixMode(p.mode), options: optionsPropres(p.options), soiree: p.soiree ?? null, grand: p.grand !== false, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: new Date().toISOString() }).eq('code', p.code).eq('version', avant).select('code');
     if (error) throw error; if (data.length) { if (statut === 'jeu' && p.statut === 'fini') await enregistrer(p); await prevenir(p); return p; }
     await new Promise((ok) => setTimeout(ok, 30 + hasard(120)));
   }
@@ -135,7 +144,7 @@ async function traiter(d: any) {
       const groupe = d.groupe ? await lireGroupe(d.groupe).catch((x) => { if (x instanceof Refus) return null; throw x; }) : null;
       const sieges: Siege[] = Array.from({ length: n }, vide); sieges[0] = { nom, formes: formesPropres(d.formes), cle: await empreinte(jeton), hote: true };
       for (let k = 0; k < 8; k++) {
-        const code = tirer(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: modePropre(d.mode) === 'fou' ? fouPropre(d.fou) : null, mode: modePropre(d.mode), grand: d.grand !== false }).select().single();
+        const code = tirer(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: fouPour(d.mode, d.fou), mode: choixMode(d.mode), options: optionsPropres(d.options), grand: d.grand !== false }).select().single();
         if (!error) return { jeton, vue: vue(data as Partie, 0) }; if (error.code !== '23505') throw error;
       }
       throw new Refus('Réessaie');
@@ -154,7 +163,7 @@ async function traiter(d: any) {
     case 'profil': return agir((p, j) => { dansSalon(p); p.sieges[j].nom = nomLibre(p, nomPropre(d.nom), j); p.sieges[j].formes = formesPropres(d.formes); });
     case 'nombre': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); taille(p, Number(d.n) | 0); });
     case 'format': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.equipe = !!d.equipe; taille(p, p.n); });
-    case 'mode': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.mode = modePropre(d.mode); p.fou = p.mode === 'fou' ? fouPropre(d.fou) : null; });
+    case 'mode': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.mode = choixMode(d.mode); p.fou = fouPour(p.mode, d.fou); if (d.options) p.options = optionsPropres(d.options); });
     case 'plateau': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.grand = !!d.grand; }); // compte seulement à 2 ou 3 joueurs
     case 'grouper': { const g = d.groupe ? await lireGroupe(d.groupe) : null; return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.groupe = g; }); }
     case 'reagir': { // un numéro de réaction, jamais de texte libre ; rien n'est gardé
