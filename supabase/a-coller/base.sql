@@ -49,3 +49,8 @@ alter table public.toc_resultats add column if not exists fou boolean not null d
 
 -- Plateau normal (au moins 4 branches) ou rapide (une branche par joueur) : change quelque chose à 2 ou 3 joueurs seulement
 alter table public.toc_parties add column if not exists grand boolean not null default true;
+
+-- Modes de jeu : classique, fou, chute (tout s'effondre), ensemble (tous ensemble). Un classement par mode
+alter table public.toc_parties add column if not exists mode text not null default 'classique';
+alter table public.toc_resultats add column if not exists mode text not null default 'classique';
+update public.toc_resultats set mode = 'fou' where fou and mode = 'classique';

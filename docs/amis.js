@@ -9,9 +9,9 @@ export function retenir(g) { // un groupe découvert en rejoignant une partie ou
 }
 const alerte = t => { $('amis-souci').textContent = t; $('amis-souci').hidden = !t; };
 function peindre() {
-  const G = reg.groupes, g = G.find(x => x.code === vu), rep = g && recus[g.code], c = rep && rep[rep.fou?.parties ? mode : 'classement']; $('amis-titre').textContent = g ? g.nom : 'Entre amis'; $('amis-intro').hidden = !!g && !ajout; $('amis-vue').hidden = !g || ajout; $('amis-ajout').hidden = !!g && !ajout; $('amis-retour').hidden = !g;
+  const G = reg.groupes, g = G.find(x => x.code === vu), rep = g && recus[g.code], plusieurs = rep && ['fou', 'chute', 'ensemble'].some(m => rep[m]?.parties), c = rep && rep[plusieurs ? mode : 'classement']; $('amis-titre').textContent = g ? g.nom : 'Entre amis'; $('amis-intro').hidden = !!g && !ajout; $('amis-vue').hidden = !g || ajout; $('amis-ajout').hidden = !!g && !ajout; $('amis-retour').hidden = !g;
   $('amis-groupes').hidden = G.length < 2 || ajout; $('amis-groupes').innerHTML = G.map(x => `<button data-g="${x.code}" aria-pressed="${x.code === vu}">${sur(x.nom)}</button>`).join(''); if (!g) return;
-  $('amis-mode').hidden = !rep?.fou?.parties; $('amis-mode').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
+  $('amis-mode').hidden = !plusieurs; $('amis-mode').querySelectorAll('button').forEach(b => { b.hidden = b.dataset.m !== 'classement' && b.dataset.m !== mode && !rep?.[b.dataset.m]?.parties; b.setAttribute('aria-pressed', b.dataset.m === mode); });
   $('amis-compter').setAttribute('aria-pressed', reg.groupe === g.code);
   if (!c) { $('amis-rangs').innerHTML = '<li class="rien">Chargement…</li>'; $('amis-faits').innerHTML = ''; return; }
   $('amis-rangs').innerHTML = c.joueurs.map((x, i) => `<li><b class="rang${i + 1}">${i + 1}</b><div><strong>${sur(x.nom)}</strong><small>${x.parties} partie${s(x.parties)}, ${x.manges} pion${s(x.manges)} mangé${s(x.manges)}${x.victime ? `<br>Victime préférée : ${sur(x.victime.nom)} (${x.victime.n})` : ''}</small></div><span><strong>${x.victoires}</strong><small>victoire${s(x.victoires)}</small></span></li>`).join('') || '<li class="rien">Aucune partie terminée pour le moment. Crée une partie en ligne : le score s\'ajoutera ici à la fin.</li>';

@@ -1,8 +1,8 @@
 // Arbitre des parties en ligne : lui seul mélange, distribue, valide les coups et fait jouer les places automatiques.
 // Appel : POST { action, code?, jeton?, ... }  ->  { vue } ou { erreur }
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { analyser, choisir, choisirDon, choisirPouvoir, donner, fouPropre, jouer, nouvelle, pouvoir } from './moteur.js';
-import { REGLES, VERSION } from './regles.js';
+import { analyser, attendus, choisir, choisirDon, choisirPouvoir, donner, executer, fouPropre, jouer, nouvelle, planifier, pouvoir } from './moteur.js';
+import { MODES, REGLES, VERSION } from './regles.js';
 import { classement, memeNom, resultat } from './classement.js';
 
 const ENTETES = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -11,7 +11,7 @@ const ATTENTE = Number(Deno.env.get('TOC_ATTENTE') ?? 40), GARDES = 80; // secon
 class Refus extends Error {}
 type Siege = { nom: string; formes: Record<string, string>; cle: string | null; absent?: boolean; hote?: boolean };
 // deno-lint-ignore no-explicit-any
-type Partie = { code: string; statut: string; n: number; equipe: boolean; fou: any; grand: boolean; groupe: { code: string; nom: string } | null; sieges: Siege[]; etat: any; coups: any[]; seq: number; version: number; maj: string };
+type Partie = { code: string; statut: string; n: number; equipe: boolean; fou: any; mode: string; grand: boolean; groupe: { code: string; nom: string } | null; sieges: Siege[]; etat: any; coups: any[]; seq: number; version: number; maj: string };
 
 function cleSecrete() { // nouvelles clés d'abord, ancienne clé service_role en secours
   try { const k = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}'); const v = k.default ?? Object.values(k)[0]; if (v) return v as string; } catch { /* format inattendu */ }
@@ -24,6 +24,7 @@ const hasard = (n: number) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 const empreinte = async (t: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, '0')).join('');
 const nomPropre = (x: unknown, max = 12, vide = 'Il faut un prénom') => { const t = String(x ?? '').replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max).trim(); if (!t) throw new Refus(vide); return t; };
 const formesPropres = (x: unknown) => Object.fromEntries(Object.entries(x && typeof x === 'object' ? x : {}).filter(([k, v]) => /^[a-z]{1,16}$/.test(k) && typeof v === 'string' && /^[a-z]{1,16}$/.test(v)).slice(0, 12)) as Record<string, string>;
+const modePropre = (x: unknown) => (typeof x === 'string' && Object.keys(MODES).includes(x) ? x : 'classique');
 const vide = (): Siege => ({ nom: '', formes: {}, cle: null }), presents = (p: Partie) => p.sieges.filter((s) => s.cle).length;
 const hoteDe = (p: Partie) => { const j = p.sieges.findIndex((s) => s.cle && s.hote); return j >= 0 ? j : p.sieges.findIndex((s) => s.cle); };
 const nomLibre = (p: Partie, nom: string, moi = -1) => { if (p.sieges.some((s, j) => j !== moi && s.cle && memeNom(s.nom) === memeNom(nom))) throw new Refus(`Il y a déjà ${nom} dans la partie : ajoute une lettre`); return nom; };
@@ -33,19 +34,29 @@ const automatique = (p: Partie, j: number) => !p.sieges[j]?.cle || !!p.sieges[j]
 function vue(p: Partie, moi: number, depuis = -1) {
   const e = p.etat;
   return {
-    code: p.code, statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, grand: p.grand !== false, groupe: p.groupe ?? null, version: p.version, seq: p.seq, moi, hote: hoteDe(p),
+    code: p.code, statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, mode: modePropre(p.mode), grand: p.grand !== false, groupe: p.groupe ?? null, version: p.version, seq: p.seq, moi, hote: hoteDe(p),
     sieges: p.sieges.map((s) => ({ nom: s.nom, formes: s.formes, humain: !!s.cle, absent: !!s.absent })),
-    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, fou: e.fou ?? null, evt: e.evt ?? null, pieges: e.pieges ?? [], jokers: e.jokers ?? null, perdus: e.perdus ?? null, bis: e.bis ?? -1, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === 'fini' ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, abris: x.abris ?? null, cartes: x.main.length, ...(e.evt === 'table' ? { main: x.main } : {}) })) }, // « Cartes sur table » : seul cas où les mains sont montrées
+    etat: e && { v: e.v, n: e.n, L: e.L, tour: e.tour, manche: e.manche, donneur: e.donneur ?? null, donne: e.donne ?? null, fou: e.fou ?? null, mode: e.mode ?? 'classique', tombes: e.tombes ?? [], tremble: e.tremble ?? [], plans: e.plans?.map((x: unknown) => !!x) ?? null, evt: e.evt ?? null, pieges: e.pieges ?? [], jokers: e.jokers ?? null, perdus: e.perdus ?? null, bis: e.bis ?? -1, gagnant: e.gagnant, equipe: !!e.equipe, phase: e.phase ?? null, dons: e.dons?.map((x: unknown) => !!x) ?? null, monDon: e.dons?.[moi] ?? null, recu: e.recu?.[moi] ?? null, pioche: e.pioche.length, bilan: p.statut === 'fini' ? e.bilan ?? null : null, main: e.j[moi].main, j: e.j.map((x: any) => ({ billes: x.billes, abris: x.abris ?? null, cartes: x.main.length, ...(e.evt === 'table' ? { main: x.main } : {}) })) }, // « Cartes sur table » : seul cas où les mains sont montrées
     coups: p.coups.filter((c) => c.s > depuis),
   };
 }
 // Joue un tour et l'enregistre pour que chaque téléphone puisse l'animer
 // deno-lint-ignore no-explicit-any
 function tour(p: Partie, j: number, i: number | 'toutes', c: any, auto: boolean) {
-  const e = p.etat, manche = e.manche, par = c ? null : analyser(e, j).par, cartes = jouer(e, j, i, c);
-  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x: any) => x.main.length)) : 0, donneur: e.donneur, num: e.donne, ...(e.manche > manche ? { evt: e.evt ?? null, pieges: e.pieges ?? [] } : {}) });
+  const e = p.etat, manche = e.manche, dernier = e.dernier, par = c ? null : analyser(e, j).par, cartes = jouer(e, j, i, c);
+  p.coups.push({ s: ++p.seq, j, c, cartes, par, auto, donne: e.manche > manche && e.gagnant < 0 ? Math.max(...e.j.map((x: any) => x.main.length)) : 0, donneur: e.donneur, num: e.donne, ...(e.manche > manche ? { evt: e.evt ?? null, pieges: e.pieges ?? [] } : {}), ...(e.mode === 'chute' && e.dernier !== dernier ? { chute: { dernier: e.dernier, tombes: e.tombes, tremble: e.tremble } } : {}) });
   p.coups = p.coups.slice(-GARDES); if (e.gagnant >= 0) p.statut = 'fini';
 }
+// Mode « Tous ensemble » : les cartes sont retournées, puis chaque plan est joué ou perdu
+function derouler(p: Partie) {
+  const e = p.etat; p.coups.push({ s: ++p.seq, plans: e.file.map((x: any) => ({ j: x.j, carte: x.carte })) });
+  while (e.phase === 'file' && e.gagnant < 0) {
+    const manche = e.manche, f = e.file[0], par = f.c ? null : analyser(e, f.j).par, x = executer(e), donne = e.manche > manche && e.gagnant < 0;
+    p.coups.push({ s: ++p.seq, j: x.j, c: x.c, cartes: [x.carte], par, rate: !!x.voulu, donne: donne ? Math.max(...e.j.map((y: any) => y.main.length)) : 0, donneur: e.donneur, num: e.donne, ...(donne ? { evt: null, pieges: [] } : {}) }); if (donne) break;
+  }
+  p.coups = p.coups.slice(-GARDES); if (e.gagnant >= 0) p.statut = 'fini';
+}
+const deposer = (p: Partie, j: number) => { const r = choisir(p.etat, j)!; planifier(p.etat, j, r.i === 'toutes' ? 0 : r.i as number, r.c); };
 function avancer(p: Partie) { // fait jouer les places automatiques jusqu'à ce qu'on attende une personne présente
   if (p.statut !== 'jeu' || p.sieges.every((_, j) => automatique(p, j))) return;
   while (p.statut === 'jeu') {
@@ -54,6 +65,8 @@ function avancer(p: Partie) { // fait jouer les places automatiques jusqu'à ce 
       for (let j = 0; j < p.n && e.phase; j++) if (!e.dons[j] && automatique(p, j)) donner(e, j, choisirDon(e, j));
       if (e.phase) return; signalerEchange(p); continue;
     }
+    if (e.phase === 'file') { derouler(p); continue; }
+    if (e.phase === 'plans') { for (const j of attendus(e)) if (automatique(p, j)) deposer(p, j); if (e.phase === 'plans') return; continue; }
     if (!automatique(p, e.tour)) return; const j = e.tour, w = choisirPouvoir(e, j); if (w) { utiliser(p, j, w); continue; } const r = choisir(e, j)!; tour(p, j, r.i as number, r.c, true);
   }
 }
@@ -62,7 +75,7 @@ const signalerEchange = (p: Partie) => { p.coups.push({ s: ++p.seq, troc: true }
 // deno-lint-ignore no-explicit-any
 function commencer(p: Partie) {
   const pris = new Set(p.sieges.map((s) => s.nom)), libres = PRENOMS.filter((x) => !pris.has(x));
-  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, p.fou, p.grand !== false); p.etat.qui = p.sieges.map((s) => (s.cle ? s.nom : null)); p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, evt: p.etat.evt, pieges: p.etat.pieges, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
+  p.sieges.forEach((s, j) => { delete s.absent; if (!s.nom) s.nom = libres.shift() ?? 'Auto ' + (j + 1); }); p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, p.fou, p.grand !== false, modePropre(p.mode)); p.etat.qui = p.sieges.map((s) => (s.cle ? s.nom : null)); p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, evt: p.etat.evt, pieges: p.etat.pieges, tremble: p.etat.tremble, billes: p.etat.j.map((x: any) => [...x.billes]), donne: Math.max(...p.etat.j.map((x: any) => x.main.length)) }]; p.statut = 'jeu'; avancer(p);
 }
 
 function taille(p: Partie, n: number) { // change le nombre de places sans perdre personne ; en équipe, toujours 4, 6 ou 8
@@ -86,7 +99,7 @@ async function lire(code: unknown) {
 // Partie finie : son résultat rejoint le classement du groupe, si au moins deux personnes jouaient
 async function enregistrer(p: Partie) {
   const qui = p.etat.qui; if (!p.groupe || !p.etat.bilan || !qui || qui.filter(Boolean).length < 2) return;
-  const { error } = await base.from('toc_resultats').insert({ groupe: p.groupe.code, equipe: !!p.etat.equipe, fou: !!p.etat.fou, joueurs: resultat(p.etat, qui) }); if (error) console.error('résultat non enregistré', error);
+  const { error } = await base.from('toc_resultats').insert({ groupe: p.groupe.code, equipe: !!p.etat.equipe, fou: !!p.etat.fou, mode: modePropre(p.etat.mode), joueurs: resultat(p.etat, qui) }); if (error) console.error('résultat non enregistré', error);
 }
 async function lireGroupe(code: unknown) {
   const { data, error } = typeof code === 'string' && /^[A-Z]{6}$/.test(code) ? await base.from('toc_groupes').select('code,nom').eq('code', code).maybeSingle() : { data: null, error: null };
@@ -98,7 +111,7 @@ const derniers = new Map<string, number>(); // dernière réaction de chaque jou
 async function modifier(code: unknown, f: (p: Partie) => unknown) {
   for (let essai = 0; essai < 6; essai++) {
     const p = await lire(code), avant = p.version, statut = p.statut; if ((await f(p)) === false) return p; p.version++;
-    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, grand: p.grand !== false, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: new Date().toISOString() }).eq('code', p.code).eq('version', avant).select('code');
+    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, mode: modePropre(p.mode), grand: p.grand !== false, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: new Date().toISOString() }).eq('code', p.code).eq('version', avant).select('code');
     if (error) throw error; if (data.length) { if (statut === 'jeu' && p.statut === 'fini') await enregistrer(p); await prevenir(p); return p; }
     await new Promise((ok) => setTimeout(ok, 30 + hasard(120)));
   }
@@ -122,7 +135,7 @@ async function traiter(d: any) {
       const groupe = d.groupe ? await lireGroupe(d.groupe).catch((x) => { if (x instanceof Refus) return null; throw x; }) : null;
       const sieges: Siege[] = Array.from({ length: n }, vide); sieges[0] = { nom, formes: formesPropres(d.formes), cle: await empreinte(jeton), hote: true };
       for (let k = 0; k < 8; k++) {
-        const code = tirer(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: fouPropre(d.fou), grand: d.grand !== false }).select().single();
+        const code = tirer(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: modePropre(d.mode) === 'fou' ? fouPropre(d.fou) : null, mode: modePropre(d.mode), grand: d.grand !== false }).select().single();
         if (!error) return { jeton, vue: vue(data as Partie, 0) }; if (error.code !== '23505') throw error;
       }
       throw new Refus('Réessaie');
@@ -141,7 +154,7 @@ async function traiter(d: any) {
     case 'profil': return agir((p, j) => { dansSalon(p); p.sieges[j].nom = nomLibre(p, nomPropre(d.nom), j); p.sieges[j].formes = formesPropres(d.formes); });
     case 'nombre': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); taille(p, Number(d.n) | 0); });
     case 'format': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.equipe = !!d.equipe; taille(p, p.n); });
-    case 'fou': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.fou = fouPropre(d.fou); });
+    case 'mode': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.mode = modePropre(d.mode); p.fou = p.mode === 'fou' ? fouPropre(d.fou) : null; });
     case 'plateau': return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.grand = !!d.grand; }); // compte seulement à 2 ou 3 joueurs
     case 'grouper': { const g = d.groupe ? await lireGroupe(d.groupe) : null; return agir((p, j) => { hoteSeul(p, j); dansSalon(p); p.groupe = g; }); }
     case 'reagir': { // un numéro de réaction, jamais de texte libre ; rien n'est gardé
@@ -154,8 +167,8 @@ async function traiter(d: any) {
       throw new Refus('Réessaie');
     }
     case 'groupe-voir': {
-      const groupe = await lireGroupe(d.groupe), { data, error } = await base.from('toc_resultats').select('joueurs,fou').eq('groupe', groupe.code).order('id', { ascending: false }).limit(1000); if (error) throw error;
-      const R = data as { joueurs: any[]; fou: boolean }[]; return { groupe, classement: classement(R.filter((x) => !x.fou)), fou: classement(R.filter((x) => x.fou)) };
+      const groupe = await lireGroupe(d.groupe), { data, error } = await base.from('toc_resultats').select('joueurs,mode').eq('groupe', groupe.code).order('id', { ascending: false }).limit(1000); if (error) throw error;
+      const R = data as { joueurs: any[]; mode: string }[], de = (m: string) => classement(R.filter((x) => (x.mode ?? 'classique') === m)); return { groupe, classement: de('classique'), fou: de('fou'), chute: de('chute'), ensemble: de('ensemble') };
     }
     case 'place': return agir((p, j) => { // prend une autre place ; si elle est occupée, les deux joueurs permutent
       dansSalon(p); const k = Number(d.k); if (!Number.isInteger(k) || !p.sieges[k] || k === j) return false; [p.sieges[j], p.sieges[k]] = [p.sieges[k], p.sieges[j]]; });
@@ -176,9 +189,13 @@ async function traiter(d: any) {
       enMain(p, j); const e = p.etat; if (e.phase !== 'echange' || e.manche !== d.manche || e.dons[j]) throw new Refus("Il n'y a rien à donner maintenant");
       let fini; try { fini = donner(e, j, d.cartes); } catch { throw new Refus('Choisis les cartes à donner'); } if (fini) signalerEchange(p); avancer(p);
     });
+    case 'planifier': return agir((p, j) => { // un coup préparé en secret ; personne ne le voit avant que tout le monde ait choisi
+      enMain(p, j); const e = p.etat; if (!attendus(e).includes(j) || e.manche !== d.manche || e.j[j].main.length !== d.cartes) throw new Refus('Ton coup est déjà parti');
+      const a = analyser(e, j), i = Number(d.i), c = a.aucun ? null : a.possibles[i]?.[Number(d.k)]; if (!e.j[j].main[i] || (!a.aucun && !c)) throw new Refus("Ce coup n'est pas possible"); planifier(e, j, i, c); avancer(p);
+    });
     case 'remplacer': return agir((p, j) => { // quelqu'un ne répond plus : sa place devient automatique jusqu'à son retour
       const e = p.etat; if (p.statut !== 'jeu') return false;
-      const L = (e.phase === 'echange' ? p.sieges.map((_, k) => k).filter((k) => !e.dons[k]) : [e.tour]).filter((k) => k !== j && !automatique(p, k)); if (!L.length) return false;
+      const L = (e.phase === 'echange' ? p.sieges.map((_, k) => k).filter((k) => !e.dons[k]) : e.phase === 'plans' ? attendus(e) : [e.tour]).filter((k) => k !== j && !automatique(p, k)); if (!L.length) return false;
       if (Date.now() - Date.parse(p.maj) < ATTENTE * 1000) throw new Refus('Laisse-lui encore un peu de temps'); for (const k of L) p.sieges[k].absent = true; avancer(p);
     });
     case 'revenir': return agir((p, j) => { if (!p.sieges[j].absent) return false; delete p.sieges[j].absent; avancer(p); });

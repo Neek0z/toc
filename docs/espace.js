@@ -45,7 +45,7 @@ export function espace() {
   const etincelles = (x, p, n, f) => x.E({ n, a: 1, p, c: NEON, vie: [.4, .9], t: [.3, .04], v: [0, [1, 4], 0], e: [.5, 2.5], ...f });
   return { decor, cadre, polaire: true, fond: '#07061a', brume: [60, 220], expo: .92, soleil: ['#fff2e2', 3, [-9, 15, -6]], ciel: ['#8f8cff', '#4a2a6a', .75], lampes: [['#7a5cff', 40, [0, 2.6, -13], 24], ['#3ac8ff', 26, [12, 2, 7], 18], ['#ff5a9a', 24, [-13, 2, 5], 18]],
     env: envDegrade('#1a1a4a', '#3a2a6a', '#0a0a20', [['#ffffff', 10, -12, 20, -8, 12, 8], ['#8f7bff', 5, 18, 10, -6, 10, 12], ['#5ad8ff', 4, -6, 8, 20, 16, 6], ['#ff7ab0', 3, -20, 6, 2, 8, 8]]), fente: .02,
-    face: i => F[i], creux: mat('#11132a', { roughness: .5, metalness: .4, emissive: '#5a3cff', emissiveIntensity: .1 }), fondTrou: new THREE.MeshBasicMaterial({ color: new THREE.Color(.006, .005, .022) }), decal: { roughness: .6, envMapIntensity: .4, lum: .9 },
+    alerte: '#ff7a1a', face: i => F[i], creux: mat('#11132a', { roughness: .5, metalness: .4, emissive: '#5a3cff', emissiveIntensity: .1 }), fondTrou: new THREE.MeshBasicMaterial({ color: new THREE.Color(.006, .005, .022) }), decal: { roughness: .6, envMapIntensity: .4, lum: .9 },
     pieu: j => new THREE.Mesh(pieuG, pieuM[j]),
     effets: {
       pas: (x, p, c) => { x.onde(p, '#8f7bff', .9, 260, { al: .6 }); etincelles(x, p, 3, { vie: [.2, .45], t: [.18, .03], e: [.4, 1.4] }); },

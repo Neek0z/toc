@@ -62,6 +62,7 @@
   #mesure{left:max(10px,env(safe-area-inset-left));top:8px;max-width:calc(100vw - var(--pan) - 20px)}
   #coach{min-height:142px;padding:4px 4px 8px 14px;gap:0;border-radius:18px}#coach p{font-size:15px;line-height:1.25}#coach-suite{height:38px}#coach .rond{width:36px;height:36px}.guide #bandeau:not(:has(#etat:not(:empty))){display:none}
   .nb span{white-space:nowrap;width:78px;font-size:15px}.nb button{flex:none}#donne{overflow:hidden}#joueurs.serre li{font-size:13px}#joueurs.serre span{gap:2px}#joueurs.serre i{width:11px;height:11px}#joueurs.serre i.ami{width:7px;height:7px;margin-left:-5px}
+  .ouvre-mode{min-height:44px;padding:4px 12px 4px 5px;gap:10px}.ouvre-mode small{display:none}.ouvre-mode .trait{width:36px;height:36px;padding:7px}#choix .rang:has(>#jouer),#choix .rang:has(>#demarrer){position:sticky;bottom:0;z-index:2;filter:drop-shadow(0 6px 14px #0009)}#choix .creux{background:var(--nuit)}
   #a-toi{font-size:60px}#fin{padding:8px 8px 8px max(8px,env(safe-area-inset-left))}#evenement{padding:12px}
 }
 @media (min-width:540px) and (max-width:760px) and (min-aspect-ratio:1/1) and (max-height:560px){#donne span{display:none}#choix .option{gap:6px;font-size:14px}#choix .rang:has(.nb){gap:4px}.nb{flex:none}.nb button{width:34px;height:40px;border-radius:17px}.nb span{width:66px;font-size:14px}#le-code{font-size:30px}}

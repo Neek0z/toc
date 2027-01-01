@@ -70,7 +70,7 @@ function volcan() {
   let ac = 0;
   return { decor, cadre, fond: '#2a0a08', brume: [14, 52], expo: .86, soleil: ['#ffd9bd', 2.5, [-8, 17, -7]], ciel: ['#6d5a72', '#ff5a1c', 1.25], lampes: [['#ff6a22', 60, [0, 2.4, -14], 26], ['#ff5a18', 34, [-13, 1.5, 6], 20], ['#ff5a18', 34, [13, 1.5, 6], 20]],
     env: envDegrade('#3a2a3a', '#7a2a12', '#ff6a1c', [['#ffe6cc', 9, -14, 22, -10, 16, 12], ['#ff9a50', 5, 20, 8, 8, 10, 10], ['#c8b8ff', 3, 4, 20, 20, 12, 6]]), fente: .035,
-    face: i => faces[i], partage: true, creux: mat('#30190f', { roughness: 1, emissive: '#ff3c08', emissiveIntensity: .14 }), fondTrou: new THREE.MeshBasicMaterial({ color: new THREE.Color(.5, .05, .008) }), decal: { roughness: .8, envMapIntensity: .4, lum: .85 },
+    face: i => faces[i], alerte: '#ffd84a', partage: true, creux: mat('#30190f', { roughness: 1, emissive: '#ff3c08', emissiveIntensity: .14 }), fondTrou: new THREE.MeshBasicMaterial({ color: new THREE.Color(.5, .05, .008) }), decal: { roughness: .8, envMapIntensity: .4, lum: .85 },
     pieu: () => { const g = new THREE.Group(); g.add(new THREE.Mesh(socle, socleM), new THREE.Mesh(tore.clone().translate(0, .16, 0), feu)); return g; },
     effets: {
       pas: (x, p, c) => x.E({ n: 4, a: 1, p, c: ['#ffd27a', '#ff6a1a'], vie: [.2, .5], t: [.2, .04], v: [0, [1, 3], 0], e: [.4, 1.6], g: 8 }),

@@ -53,7 +53,7 @@ export function creerScene(canvas) {
     bio = prets[id]; idBio = id; scene.add(bio.decor, bio.cadre); scene.environment = bio.reflets; scene.background.set(bio.fond); scene.fog.color.set(bio.fond); rendu.toneMappingExposure = bio.expo;
     soleil.color.set(bio.soleil[0]); soleil.intensity = bio.soleil[1]; soleil.position.set(...bio.soleil[2]); ciel.intensity = bio.ciel?.[2] || 0; if (bio.ciel) { ciel.color.set(bio.ciel[0]); ciel.groundColor.set(bio.ciel[1]); }
     feux.forEach((l, i) => { const f = bio.lampes?.[i]; l.intensity = f ? f[1] : 0; if (f) { l.color.set(f[0]); l.position.set(...f[2]); l.distance = f[3]; } });
-    fx.vider(); vider(); dos.material = matCarte(null); if (donneurJ >= 0) donneur(donneurJ, 0); if (n) construire(nj, n); ombres();
+    fx.vider(); vider(); dos.material = matCarte(null); if (donneurJ >= 0) donneur(donneurJ, 0); if (n) construire(nj, n, chute); ombres();
   }
 
   // --- repères de jeu : bulle du pieu, secteur du joueur, mains adverses
@@ -70,14 +70,45 @@ export function creerScene(canvas) {
   function tour(j) { tourJ = j; if (secteur) { secteur.visible = j >= 0; if (j >= 0) { secteur.rotation.y = -angleJ(j); for (const m of secteur.children) m.material.color.set(JOUEURS[j].c); } } sale(); }
 
   // --- plateau
-  let n = 0, nj = 0, L = 0, trou = .24, groupe = null, formes = [], regard = 0; const billes = [], pieux = [];
+  let n = 0, nj = 0, L = 0, chute = null, dalles = [], trou = .24, groupe = null, formes = [], regard = 0; const billes = [], pieux = [];
   const angle = g => g * TAU / L, pt = (r, a, y = 0) => new THREE.Vector3(-r * Math.sin(a), y, r * Math.cos(a)); // g = trou global, sens horaire
   const pasC = () => Math.min(.86, Math.max(trou * 3.1, .4)), rCouloir = k => RP - Math.max(.8, trou * 3.5) - k * pasC(), aReserve = b => (b - (B - 1) / 2) * trou * 3.1 / RR;
-  const place = (j, b, p) => p < 0 ? pt(RR, angleJ(j) + aReserve(b)) : p > L ? pt(rCouloir(p - L - 1), angleJ(j)) : pt(RP, angle(siege(nj, n, j) * C + p));
-  function construire(nb, bras = nb) { // nb joueurs autour d'un plateau de « bras » branches
+  const place = (j, b, p) => p < 0 ? chute ? pt(14.5, angleJ(j) + aReserve(b), -6) : pt(RR, angleJ(j) + aReserve(b)) : p > L ? pt(rCouloir(p - L - 1), angleJ(j)) : pt(RP, angle((chute ? j * L / nj : siege(nj, n, j) * C) + p));
+  function poserDecal(c) { // filets de couleur peints sur le plateau
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const { lum, ...md } = bio.decal;
+    const dm = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, ...md, ...(lum ? { emissiveMap: t, emissive: '#fff', emissiveIntensity: lum } : {}) }); dm.userData.jetable = true;
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 20.4), dm); d.rotation.x = -Math.PI / 2; d.position.y = .003; d.receiveShadow = true; d.userData.jetable = true; groupe.add(d);
+  }
+  // --- Tout s'effondre : un anneau fixe au centre, et une dalle par trou autour
+  const RD = 7.05, rouges = new THREE.MeshBasicMaterial({ color: '#ff2a12', transparent: true, opacity: .5, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3 }); let tremblants = [];
+  function construireDalles(pas, a0, a1) {
+    rouges.color.set(bio.alerte || '#ff2a12');
+    const xy = (r, a) => [-r * Math.sin(a), -r * Math.cos(a)], contour = (r0, r1, d, f) => { const S = new THREE.Shape(), N = Math.max(3, Math.ceil((f - d) * 22)); for (let i = 0; i <= N; i++) { const q = xy(r1, d + (f - d) * i / N); i ? S.lineTo(...q) : S.moveTo(...q); } for (let i = N; i >= 0; i--) S.lineTo(...xy(r0, d + (f - d) * i / N)); return S; };
+    const epaissir = S => { const bz = .035, g = new THREE.ExtrudeGeometry(S, { depth: EP - .1 - bz, bevelThickness: bz, bevelSize: bz, bevelOffset: -bz - Math.max(.02, bio.fente), bevelSegments: 2, curveSegments: 1 }); g.translate(0, 0, -(EP - .1 - bz) - bz); g.rotateX(-Math.PI / 2); const P = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); if (bio.polaire) uv.setXY(i, Math.atan2(-x, z) / TAU + .5, (Math.hypot(x, z) - RINT) / (REXT - RINT)); else if (bio.partage) uv.setXY(i, x / 8, z / 8); } return g; };
+    const faces = Array.from({ length: n }, (_, i) => { const f = bio.face(i); if (!bio.partage) f.userData.jetable = true; return f; }), fixe = epaissir(contour(RINT, RD, a0, a1)); for (let i = 0; i < n; i++) { const m = new THREE.Mesh(fixe, [faces[i], bio.creux]); m.rotation.y = -i * TAU / n; m.receiveShadow = true; m.userData.jetable = true; groupe.add(m); }
+    const S = contour(RD + .07, REXT, -pas / 2, pas / 2), h = new THREE.Path(), [hx, hy] = xy(RP, 0); for (let i = 0; i <= 22; i++) { const f = i / 22 * TAU; i ? h.lineTo(hx + trou * Math.cos(f), hy + trou * Math.sin(f)) : h.moveTo(hx + trou, hy); } S.holes.push(h);
+    const geo = epaissir(S), voile = new THREE.ShapeGeometry(S).rotateX(-Math.PI / 2), fond = new THREE.CircleGeometry(trou * 1.05, 20).rotateX(-Math.PI / 2);
+    for (let g = 0; g < L; g++) { const o = new THREE.Group(), m = new THREE.Mesh(geo, [faces[Math.floor(g * n / L)], bio.creux]), v = new THREE.Mesh(voile, rouges), f = new THREE.Mesh(fond, bio.fondTrou); m.castShadow = m.receiveShadow = true; m.userData.jetable = v.userData.jetable = f.userData.jetable = true; v.position.y = .012; v.visible = false; f.position.y = -trou * 1.15; o.add(m, v, f); o.rotation.y = -g * TAU / L; groupe.add(o); dalles.push({ o, v, tombee: false }); }
+    const vide = new THREE.Mesh(new THREE.RingGeometry(RD, REXT, 96).rotateX(-Math.PI / 2), noirMat); vide.position.y = -EP + .03; vide.userData.jetable = true; groupe.add(vide);
+    const T = 2048, c = toile(T), g = c.getContext('2d'), k = T / 20.4; g.translate(T / 2, T / 2); g.lineCap = 'round'; for (let j = 0; j < nj; j++) { g.strokeStyle = JOUEURS[j].c; g.lineWidth = .2 * k; const a = angleJ(j) + Math.PI / 2, e = Math.min(.5, Math.PI / n * .72); g.beginPath(); g.arc(0, 0, (RD - .32) * k, a - e, a + e); g.stroke(); } poserDecal(c);
+    for (const x of chute.tombes) { dalles[x].tombee = true; dalles[x].o.visible = false; } trembler(tremblants.filter(x => x < L && !dalles[x].tombee));
+  }
+  function trembler(T) { tremblants = T; dalles.forEach((d, g) => { d.v.visible = T.includes(g); if (!d.tombee) d.o.position.y = 0; }); ombres(); }
+  function vivreT(s, t) { rouges.opacity = .42 + .26 * Math.sin(t * 7); for (const g of tremblants) { const d = dalles[g]; if (!d || d.tombee) continue; d.o.position.y = Math.sin(t * 31 + g * 2.1) * .022; d.o.rotation.z = Math.sin(t * 27 + g) * .0035; if (Math.random() < s * .8) fx.E({ n: 1, p: pt(RP + (Math.random() - .5) * 2, angle(g), .06), r: .2, c: bio.eclats || ['#8a7b68', '#5c5145'], vie: [.4, .8], t: [.09, .02], v: [0, [.5, 1.3], 0], e: .4, g: -4 }); } }
+  // Les dalles tombent l'une après l'autre, avec les pions restés dessus : morts = [{ j, b }]
+  async function effondrer(trous, morts = []) {
+    tremblants = []; await Promise.all(trous.map((g, i) => anime(Math.min(900, i * 70) * allure, () => {}).then(() => {
+      const d = dalles[g]; if (!d || d.tombee) return; d.tombee = true; d.v.visible = false; chute.tombes = [...new Set([...chute.tombes, g])]; const P = morts.filter(x => x.g === g).map(x => billes[x.j][x.b]), ys = P.map(m => m.position.y), tz = (Math.random() - .5) * 1.3, tx = (Math.random() - .5) * .8;
+      fx.E({ n: 9, p: pt(RP, angle(g), .1), r: .9, bord: 1, c: bio.eclats || ['#b8a88f', '#7a6c5a'], vie: [.5, 1.1], t: [.2, .04], v: [0, [1, 2.6], 0], e: [.3, 1.4], g: -5 });
+      return jeu(820, t => { const y = -t * t * 7.5; d.o.position.y = y; d.o.rotation.z = tz * t * t; d.o.rotation.x = tx * t * t; P.forEach((m, k) => { m.position.y = ys[k] + y + Math.sin(Math.min(1, t * 2.4) * Math.PI) * .5; m.rotation.z = tz * 2.4 * t; m.rotation.x = tx * 2 * t; }); if (t >= 1) { d.o.visible = false; P.forEach(m => { m.visible = false; m.rotation.x = m.rotation.z = 0; }); } }, t => t);
+    }))); ombres();
+  }
+  function construire(nb, bras = nb, o = null) { // nb joueurs autour d'un plateau de « bras » branches ; o = { L, tombes } : plateau en dalles qui peut s'effondrer
     if (groupe) { scene.remove(groupe); groupe.traverse(o => { if (o.isMesh && o.userData.jetable) { o.geometry.dispose(); [].concat(o.material).forEach(m => { if (m.userData.jetable) { m.map?.dispose(); m.dispose(); } }); } }); }
-    n = bras; nj = nb; L = n * C; mesure.clear(); trou = Math.min(.32, TAU * RP / L * .36); groupe = new THREE.Group(); scene.add(groupe); billes.length = pieux.length = eventails.length = 0;
-    const pas = TAU / L, k0 = -Math.floor((C - 1) / 2), a0 = (k0 - .5) * pas, a1 = (k0 + C - .5) * pas, S = new THREE.Shape(); // repère du secteur : (x, -z), couloir au milieu
+    chute = o; dalles = []; n = o ? nb : bras; nj = nb; L = o ? o.L : n * C; mesure.clear(); trou = Math.min(.32, TAU * RP / L * .36); groupe = new THREE.Group(); scene.add(groupe); billes.length = pieux.length = eventails.length = 0;
+    const pas = TAU / L, k0 = -Math.floor((C - 1) / 2), a0 = o ? -Math.PI / n : (k0 - .5) * pas, a1 = o ? Math.PI / n : (k0 + C - .5) * pas;
+    if (o) construireDalles(pas, a0, a1); else {
+    const S = new THREE.Shape(); // repère du secteur : (x, -z), couloir au milieu
     const N = Math.max(8, Math.ceil((a1 - a0) * 22)), xy = (r, a) => [-r * Math.sin(a), -r * Math.cos(a)];
     for (let i = 0; i <= N; i++) { const q = xy(REXT, a0 + (a1 - a0) * i / N); i ? S.lineTo(...q) : S.moveTo(...q); }
     for (let i = N; i >= 0; i--) S.lineTo(...xy(RINT, a0 + (a1 - a0) * i / N));
@@ -98,21 +129,19 @@ export function creerScene(canvas) {
       g.lineWidth = trou * .42 * k; g.beginPath(); g.arc(0, RP * k, trou * 1.26 * k, 0, TAU); g.stroke();
       const e = aReserve(B - 1) + trou * .4 / RR; g.lineCap = 'round'; const arc = () => { g.beginPath(); g.arc(0, 0, RR * k, Math.PI / 2 - e, Math.PI / 2 + e); g.stroke(); }; g.lineWidth = trou * 3.1 * k; arc(); g.lineWidth = trou * 2.55 * k; g.globalCompositeOperation = 'destination-out'; arc(); g.globalCompositeOperation = 'source-over'; g.globalAlpha = .3; arc(); g.restore();
     }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const { lum, ...md } = bio.decal;
-    const dm = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, ...md, ...(lum ? { emissiveMap: t, emissive: '#fff', emissiveIntensity: lum } : {}) }); dm.userData.jetable = true;
-    const d = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 20.4), dm); d.rotation.x = -Math.PI / 2; d.position.y = .003; d.receiveShadow = true; d.userData.jetable = true; groupe.add(d);
+    poserDecal(c); }
     for (let j = 0; j < nj; j++) {
       billes.push(Array.from({ length: B }, (_, b) => { const s = figurine(idBio, formeValide(idBio, formes[j]?.[idBio], j), j); s.scale.setScalar(trou * TAILLE); s.rotation.y = regard + Math.sin(b * 5 + j * 3) * .22; groupe.add(s); return s; }));
       const m = bio.pieu(j); m.scale.setScalar(trou * TAILLE); m.position.copy(place(j, 0, 0)); m.rotation.y = -angleJ(j); m.visible = false; const bulle = new THREE.Mesh(bulleGeo, bulles[j]); bulle.scale.set(1.95, 3.5, 1.95); bulle.position.y = HP + 1.7; bulle.renderOrder = 4; m.add(bulle); const pied = new THREE.Mesh(piedGeo, new THREE.MeshStandardMaterial({ color: JOUEURS[j].c, roughness: .4, envMapIntensity: .7 })), or = new THREE.Mesh(orGeo, orMat); pied.material.userData.jetable = true; pied.castShadow = or.castShadow = pied.receiveShadow = true; m.add(pied, or, new THREE.Mesh(noirGeo, noirMat)); for (const c of couronne) { const x = new THREE.Mesh(c, orMat); x.position.y = HP + 5; x.scale.setScalar(1.35); m.add(x); } groupe.add(m); pieux.push(m);
       const g = new THREE.Group(); g.position.copy(pt(RM, angleMain(j))); g.rotation.y = -angleMain(j); for (let i = 0; i < 6; i++) { const x = new THREE.Mesh(plan, dos.material); x.castShadow = x.receiveShadow = true; x.visible = false; g.add(x); } groupe.add(g); eventails.push(g);
     }
     secteur = new THREE.Group(); const arc = (a, b, y, o) => { const m = new THREE.Mesh(new THREE.RingGeometry(a, b, 48, 1, -Math.PI / 2 - a1, a1 - a0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, opacity: o })); m.position.y = y; m.userData = { jetable: true, o }; m.material.userData.jetable = true; m.renderOrder = 1; secteur.add(m); };
-    arc(RINT + .14, REXT - .16, .006, .24); arc(REXT - .3, REXT + .02, .05, 1); arc(RINT + .1, RINT + .28, .05, 1); groupe.add(secteur); tour(tourJ); mains();
+    arc(RINT + .14, o ? RD - .2 : REXT - .16, .006, .24); if (!o) arc(REXT - .3, REXT + .02, .05, 1); else arc(RD - .28, RD - .1, .05, 1); arc(RINT + .1, RINT + .28, .05, 1); groupe.add(secteur); tour(tourJ); mains();
     repere.scale.setScalar(trou); if (dernier?.n === nj && dernier.L === L) placer(dernier); piegesG = null; pieges(piegesL.every(x => x.g < L) ? piegesL : []); ombres();
   }
-  let dernier = null; const trone = p => dernier.evt !== 'fragile' && auTrone(dernier, p); // pion à couronner
+  let dernier = null; const trone = p => !chute && dernier.evt !== 'fragile' && auTrone(dernier, p); // pion à couronner
   const abriter = (j, b, v) => { const m = billes[j][b]; if (v && !m.userData.abri) { const x = m.userData.abri = new THREE.Mesh(bulleGeo, bulles[j]); x.scale.set(1.9, 2.7, 1.9); x.position.y = 1.8; x.renderOrder = 4; m.add(x); } if (m.userData.abri) m.userData.abri.visible = v; };
-  const placer = e => { dernier = e; e.j.forEach((x, j) => { x.billes.forEach((p, b) => { const pieu = trone(p); abriter(j, b, !!x.abris?.[b] && e.evt !== 'fragile'); billes[j][b].position.copy(place(j, b, p)); if (pieu) billes[j][b].position.y = HP * trou * TAILLE; billes[j][b].scale.setScalar(trou * TAILLE * (pieu ? 1.36 : 1)); }); pieux[j].visible = x.billes.some(trone); }); ombres(); };
+  const placer = e => { dernier = e; e.j.forEach((x, j) => { x.billes.forEach((p, b) => { const pieu = trone(p); abriter(j, b, !!x.abris?.[b] && e.evt !== 'fragile'); billes[j][b].position.copy(place(j, b, p)); if (chute) billes[j][b].visible = p >= 0; if (pieu) billes[j][b].position.y = HP * trou * TAILLE; billes[j][b].scale.setScalar(trou * TAILLE * (pieu ? 1.36 : 1)); }); pieux[j].visible = x.billes.some(trone); }); ombres(); };
 
   // --- cartes au centre
   const cache = {}, W = 2.5, H = 3.5, plan = new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2), yT = -EP + .03;
@@ -197,7 +226,7 @@ export function creerScene(canvas) {
     const rond = (id, c, k) => { const m = new THREE.Mesh(anneau, new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, toneMapped: false, fog: false })); m.position.copy(lieu(id)).setY(.1); m.scale.setScalar(trou * k); m.renderOrder = 7; mesure.add(m); }; rond(depart, '#ffd23a', 1.15);
     marques.forEach(({ id, t, fort }, i) => { if (fort) rond(id, '#ffffff', 1.05); const s = new THREE.Sprite(pastille(t, !!fort)), a = id < L ? angle(id) : angleJ(Math.floor((id - L) / B)), taille = Math.min(1.25, Math.max(.62, TAU * RP / L * 1.75)) * (fort ? 1.35 : 1), dehors = i % 2 ? 1 : -1; if (id < L) s.position.copy(pt(RP + dehors * (trou + taille * .56), a, .5)); else s.position.copy(lieu(id)).add(pt(0, a)).setY(.9); s.scale.setScalar(taille); s.renderOrder = fort ? 9 : 8; mesure.add(s); }); sale();
   }
-  function trouProche(x, y, max = 34) { let m = null; const q = canvas.getBoundingClientRect(); for (let id = 0; id < L + nj * B; id++) { v.copy(lieu(id)).project(cam); const d = Math.hypot((v.x + 1) / 2 * q.width + q.left - x, (1 - v.y) / 2 * q.height + q.top - y); if (d < max && (!m || d < m.d)) m = { id, d }; } return m ? m.id : null; }
+  function trouProche(x, y, max = 34) { let m = null; const q = canvas.getBoundingClientRect(); for (let id = 0; id < L + (chute ? 0 : nj * B); id++) { if (dalles[id]?.tombee) continue; v.copy(lieu(id)).project(cam); const d = Math.hypot((v.x + 1) / 2 * q.width + q.left - x, (1 - v.y) / 2 * q.height + q.top - y); if (d < max && (!m || d < m.d)) m = { id, d }; } return m ? m.id : null; }
 
   // --- mouvements et effets
   const effet = (nom, j, b, p) => { if (bio.effets[nom]) bio.effets[nom](fx, place(j, b, p).setY(.12), JOUEURS[j].c); };
@@ -221,8 +250,8 @@ export function creerScene(canvas) {
     if (pulse) { const k = .55 + .45 * Math.sin(ms / 190); repere.children.forEach((x, i) => { if (!(i & 1)) x.material.opacity = k; }); }
     if (ctl.enabled && ctl.update(dr / 1000)) sale(); const vif = actifs.size || pulse || besoin > 0; reste += dr; if (!vif && reste < 31) return;
     const s = Math.min(.06, reste / 1000) * lenteur; reste = 0; temps += s; if (!calme) bio?.maj(temps, s, fx);
-    const hp = rendu.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)), nbp = fx.maj(s, hp); if (!vif && !nbp && (calme || (idBio === 'atelier' && tourJ < 0 && !piegesL.length && !pieux.some(m => m.visible)))) return;
-    if (!calme) { if (piegesL.length) vivreP(s, temps); for (const b of bulles) b.uniforms.t.value = temps; if (secteur?.visible) for (const m of secteur.children) m.material.opacity = m.userData.o * (.62 + .38 * Math.sin(temps * 3.4)); }
+    const hp = rendu.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)), nbp = fx.maj(s, hp); if (!vif && !nbp && (calme || (idBio === 'atelier' && tourJ < 0 && !piegesL.length && !tremblants.length && !pieux.some(m => m.visible)))) return;
+    if (!calme) { if (tremblants.length) vivreT(s, temps); if (piegesL.length) vivreP(s, temps); for (const b of bulles) b.uniforms.t.value = temps; if (secteur?.visible) for (const m of secteur.children) m.material.opacity = m.userData.o * (.62 + .38 * Math.sin(temps * 3.4)); }
     if (besoin > 0) besoin--; const dc = cam.position.distanceTo(ctl.target); if (bio) { scene.fog.near = dc + bio.brume[0]; scene.fog.far = dc + bio.brume[1]; bio.brumer?.(scene.fog.near, scene.fog.far); }
     const f = calme ? 0 : fx.etat.force; base.copy(cam.position); if (f) { cam.position.x += (Math.random() - .5) * f; cam.position.y += (Math.random() - .5) * f; cam.position.z += (Math.random() - .5) * f; }
     rendu.render(scene, cam); cam.position.copy(base);
@@ -270,5 +299,5 @@ export function creerScene(canvas) {
   const suivre = (j, b, p, ms) => { const c = place(j, b, p).multiplyScalar(.8), d = cam.position.clone().sub(ctl.target).normalize().multiplyScalar(17); return viser(c.clone().add(d), c, ms * allure); };
   function taille(m) { const L = canvas.clientWidth || innerWidth, H = canvas.clientHeight || innerHeight, tourne = w !== L || Math.abs(hh - H) > 120; marges = m || marges; w = L; hh = H; /* la taille réelle du dessin : sinon l'image s'étire et le plateau devient ovale */ ratio = Math.min(devicePixelRatio, frein, Math.max(1, Math.sqrt(6e6 / (w * hh)))); rendu.setPixelRatio(ratio); rendu.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); if (n && (!libre || tourne)) cadrer(0); sale(); }
   ctl.addEventListener('start', () => { libre = true; ctl.autoRotate = false; }); requestAnimationFrame(boucle);
-  return { passer, pieges, teleporter, tomber, abriter, onde: (j, b, p, c) => fx.onde(place(j, b, p).setY(.12), c, 2.6, 600), tirer, garderTirees, elire, ranger, distribuer, donneur, plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(nj, n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
+  return { passer, pieges, teleporter, tomber, abriter, onde: (j, b, p, c) => fx.onde(place(j, b, p).setY(.12), c, 2.6, 600), tirer, garderTirees, elire, ranger, distribuer, donneur, plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, trembler, effondrer, habiller: f => { formes = f; if (n) construire(nj, n, chute); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
 }

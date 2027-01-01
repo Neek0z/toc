@@ -3,18 +3,19 @@
 // Pieu = un pion dans son propre trou de sortie (0 ou L) : on ne peut ni le prendre, ni le dépasser ; seul son joueur peut l'échanger avec un Valet.
 // Un coup : { type: 'avance' | 'sort', parts: [{ q, b, n, chemin, prise }] } ou { type: 'echange', de, cible, vers, retour }.
 // q = propriétaire du pion déplacé (son partenaire peut le jouer à sa place, et un 5 peut bouger celui de n'importe qui), b = numéro du pion, n = cases.
-import { REGLES as R, FOU } from './regles.js';
+import { REGLES as R, FOU, CHUTE, MODES } from './regles.js';
 const RANGS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'V', 'D', 'R'], C = R.casesParJoueur;
 
 export function melanger(t) { for (let i = t.length - 1; i > 0; i--) { const k = Math.random() * (i + 1) | 0; [t[i], t[k]] = [t[k], t[i]]; } return t; }
 export const equipePossible = n => n >= 4 && n % 2 === 0;
 // Places autour du plateau. À deux sur un plateau de quatre, on se met face à face ; à trois, une branche reste vide
 export const siege = (n, bras, j) => n === 2 && bras === 4 ? j * 2 : j;
-const entree = (e, j) => siege(e.n, e.L / C, j) * C;
+const entree = (e, j) => e.mode === 'chute' ? j * e.L / e.n : siege(e.n, e.L / C, j) * C; // sans couloir, chacun part à égale distance
 // grand : plateau normal à 2 ou 3 joueurs (sinon, une branche par joueur)
-export function nouvelle(n, lancee = false, equipe = false, fou = null, grand = false) {
-  const L = (grand ? Math.max(n, R.brasMin) : n) * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, fou: fouPropre(fou), evt: null, pieges: [], jokers: Array(n).fill(0), perdus: Array(n).fill(null), bis: -1, j: Array.from({ length: n }, () => ({ billes: Array(R.billes).fill(-1), abris: Array(R.billes).fill(false), main: [] })) };
-  if (lancee) for (let j = 0; j < n; j++) {
+export function nouvelle(n, lancee = false, equipe = false, fou = null, grand = false, mode = 'classique') {
+  if (!(mode in MODES)) mode = 'classique'; if (mode === 'classique' && fouPropre(fou)) mode = 'fou'; const L = mode === 'chute' ? CHUTE.trous(n) : (grand ? Math.max(n, R.brasMin) : n) * C, e = { v: 3, n, L, mode, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, fou: mode === 'fou' ? fouPropre(fou) : null, tombes: [], tremble: [], dernier: null, plans: null, file: null, evt: null, pieges: [], jokers: Array(n).fill(0), perdus: Array(n).fill(null), bis: -1, j: Array.from({ length: n }, () => ({ billes: Array(R.billes).fill(-1), abris: Array(R.billes).fill(false), main: [] })) };
+  if (mode === 'chute') e.j.forEach((x, j) => { x.billes = CHUTE.depart.map(d => relative(e, j, (entree(e, j) + d + L) % L)); });
+  else if (lancee) for (let j = 0; j < n; j++) {
     e.j[j].billes[0] = 0;
     let p; do p = 3 + Math.random() * (L - 8) | 0; while (globale(e, j, p) % C === 0 || occupant(e, globale(e, j, p)));
     e.j[j].billes[1] = p;
@@ -32,11 +33,45 @@ export function tirer(n) {
 }
 export const nbDonnes = n => 1 + Math.floor((52 * R.paquets(n) / n - R.premiereMain) / R.autresMains); // mains jouées avec un paquet
 export function distribuer(e) {
-  const neuf = !e.manche || e.pioche.length < R.autresMains * e.n;
-  if (neuf) { if (e.manche) e.donneur = ((e.donneur ?? e.n - 1) + 1) % e.n; e.donne = 0; e.pioche = []; for (let p = 0; p < R.paquets(e.n); p++) for (let s = 0; s < 4; s++) for (const r of RANGS) e.pioche.push({ r, s }); melanger(e.pioche); }
-  for (const j of e.j) j.main = e.pioche.splice(0, neuf ? R.premiereMain : R.autresMains);
-  e.manche++; e.donne = (e.donne ?? 1) + 1; e.donneur ??= e.n - 1; e.tour = (e.donneur + 1) % e.n; e.recu = null; e.bis = -1; if (e.fou) { e.evt = evenement(e); if (neuf) e.pieges = poserPieges(e); }
-  if (e.equipe || e.evt === 'cadeau') { e.phase = 'echange'; e.dons = Array(e.n).fill(null); }
+  if (e.mode === 'chute') { effondrer(e); if (e.gagnant >= 0) return; } const joue = j => e.mode !== 'chute' || enVie(e, j) || (e.equipe && enVie(e, partenaire(e, j)));
+  const main = e.mode === 'chute' ? CHUTE.cartes : R.autresMains, neuf = !e.manche || e.pioche.length < main * e.n;
+  if (neuf) { if (e.manche) do e.donneur = ((e.donneur ?? e.n - 1) + 1) % e.n; while (!joue(e.donneur)); e.donne = 0; e.pioche = []; for (let p = 0; p < R.paquets(e.n); p++) for (let s = 0; s < 4; s++) for (const r of RANGS) e.pioche.push({ r, s }); melanger(e.pioche); }
+  e.j.forEach((x, j) => { x.main = joue(j) ? e.pioche.splice(0, neuf && e.mode !== 'chute' ? R.premiereMain : main) : []; });
+  e.manche++; e.donne = (e.donne ?? 1) + 1; e.donneur ??= e.n - 1; e.tour = (e.donneur + 1) % e.n; while (!joue(e.tour)) e.tour = (e.tour + 1) % e.n; e.recu = null; e.bis = -1; if (e.fou) { e.evt = evenement(e); if (neuf) e.pieges = poserPieges(e); }
+  if ((e.equipe && e.mode !== 'chute') || e.evt === 'cadeau') { e.phase = 'echange'; e.dons = Array(e.n).fill(null); } else if (e.mode === 'ensemble') ouvrirPlans(e);
+}
+
+// --- Tout s'effondre : e.tremble = trous qui vont tomber, e.tombes = trous disparus, e.dernier = ce qui vient de tomber (pour l'écran)
+export const enVie = (e, j) => e.j[j].billes.some(p => p >= 0);
+function survivant(e) { const V = e.j.map((_, j) => j).filter(j => enVie(e, j)), camps = new Set(V.map(j => e.equipe ? j % (e.n / 2) : j)); return camps.size === 1 ? V[0] : -1; }
+function effondrer(e) {
+  const debout = () => Array.from({ length: e.L }, (_, g) => g).filter(g => !e.tombes.includes(g)); e.dernier = null;
+  if (e.tremble.length) {
+    const morts = e.j.flatMap((x, j) => x.billes.flatMap((p, b) => p >= 0 && e.tremble.includes(globale(e, j, p)) ? [{ j, b, p }] : [])), reste = e.j.reduce((t, x) => t + x.billes.filter(p => p >= 0).length, 0) - morts.length;
+    if (reste) { e.tombes = [...e.tombes, ...e.tremble]; e.dernier = { trous: e.tremble, morts }; const b = e.bilan ??= bilanVide(e.n); for (const m of morts) { e.j[m.j].billes[m.b] = -1; b.chutes[m.j]++; } } else e.dernier = { trous: [], morts: [] }; // si tout le monde devait tomber, le plateau tient bon
+    e.tremble = []; const g = survivant(e); if (g >= 0) { e.gagnant = g; return; }
+  }
+  const D = debout(), dessus = D.filter(g => occupant(e, g)); let k = Math.min(D.length - CHUTE.reste, Math.max(CHUTE.min, Math.round(e.L * CHUTE.part))); const T = new Set(); // par blocs de voisins
+  while (k > 0) { const t = Math.min(k, 2 + (Math.random() * 3 | 0)), i = Math.random() < CHUTE.vise && dessus.length ? D.indexOf(auHasard(dessus)) - (Math.random() * t | 0) + D.length : Math.random() * D.length | 0; for (let a = 0; a < t; a++) { const g = D[(i + a) % D.length]; if (!T.has(g)) { T.add(g); k--; } } }
+  e.tremble = [...T].sort((a, b) => a - b);
+}
+
+// --- Tous ensemble : chacun dépose un plan { i, c } (c = null pour jeter), puis tout se joue dans l'ordre des cartes
+export const attendus = e => e.phase === 'plans' ? e.j.flatMap((x, j) => x.main.length && !e.plans[j] ? [j] : []) : [];
+function ouvrirPlans(e) { e.phase = 'plans'; e.plans = Array(e.n).fill(null); e.file = null; e.tour = attendus(e)[0]; }
+export function planifier(e, j, i, c) { // renvoie true quand tout le monde a choisi
+  if (!attendus(e).includes(j) || !e.j[j].main[i]) throw new Error('Plan impossible'); e.plans[j] = { i, c, carte: e.j[j].main[i] }; if (attendus(e).length) { e.tour = attendus(e)[0]; return false; }
+  const rang = j => (j - e.donneur - 1 + e.n) % e.n; e.file = e.plans.flatMap((p, j) => p ? [{ j, ...p }] : []).sort((a, b) => valeur(a.carte) - valeur(b.carte) || rang(a.j) - rang(b.j)); e.phase = 'file'; e.plans = null; e.tour = e.file[0].j; return true;
+}
+// Le plateau a pu changer depuis : on cherche le même coup, ou il est perdu
+function retrouver(e, j, { carte, c }) {
+  const L = coups(e, j, carte); if (c.type === 'echange') return L.find(x => x.type === 'echange' && [x.de, x.cible].map(y => y.j + '-' + y.b).sort().join() === [c.de, c.cible].map(y => y.j + '-' + y.b).sort().join()) || null;
+  const M = L.filter(x => x.type === c.type && x.parts.length === c.parts.length && x.parts.every((a, k) => a.q === c.parts[k].q && a.b === c.parts[k].b && a.n === c.parts[k].n)), rentre = (x, k) => x.parts[k].chemin.at(-1) > e.L;
+  return M.find(x => x.parts.every((_, k) => rentre(x, k) === rentre(c, k))) || null;
+}
+export function executer(e) { // joue le plan suivant : { j, carte, c, voulu } ; c = null si la carte est jetée, voulu = coup prévu et perdu
+  const p = e.file.shift(), { j, carte } = p, m = e.j[j].main, c = p.c && retrouver(e, j, p); m.splice(p.i, 1); compter(e, j, [carte], c); if (p.c && !c && e.bilan.rates) e.bilan.rates[j]++;
+  if (c) { bouger(e, j, c); if (gagne(e, j)) e.gagnant = j; } if (e.gagnant < 0) { if (e.file.length) e.tour = e.file[0].j; else if (e.j.every(x => !x.main.length)) distribuer(e); else ouvrirPlans(e); } return { j, carte, c: c || null, voulu: c ? null : p.c };
 }
 
 // --- Toc fou : réglages vérifiés, événement de la main, trous piégés
@@ -83,8 +118,8 @@ export function choisirPouvoir(e, j) {
 // --- équipes : le partenaire est assis en face
 export const partenaire = (e, j) => e.equipe ? (j + e.n / 2) % e.n : -1;
 export const rentre = (e, j) => e.j[j].billes.every(p => p > e.L);
-const gagne = (e, j) => rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j))); // tous mes pions, et ceux de mon partenaire en équipe
-const proprio = (e, j) => e.equipe && R.aiderPartenaire && rentre(e, j) ? partenaire(e, j) : j;
+const gagne = (e, j) => e.mode === 'chute' ? survivant(e) >= 0 : rentre(e, j) && (!e.equipe || rentre(e, partenaire(e, j))); // tous mes pions, et ceux de mon partenaire en équipe
+export const proprio = (e, j) => e.equipe && (e.mode === 'chute' ? !enVie(e, j) : R.aiderPartenaire && rentre(e, j)) ? partenaire(e, j) : j;
 export const nbDons = e => e.evt === 'cadeau' ? 1 : R.dons[e.j[0].main.length] || 0;
 export const receveur = (e, j) => e.evt === 'cadeau' ? (j + 1) % e.n : partenaire(e, j), offrant = (e, j) => e.evt === 'cadeau' ? (j + e.n - 1) % e.n : partenaire(e, j); // qui reçoit mes cartes, qui m'en donne
 // Donne des cartes à son partenaire. L'échange se fait quand tout le monde a choisi ; renvoie alors true
@@ -93,7 +128,7 @@ export function donner(e, j, cartes) {
   e.dons[j] = [...cartes]; if (e.dons.some(d => !d)) return false;
   const paquets = e.dons.map((d, k) => d.map(i => e.j[k].main[i]));
   e.j.forEach((x, k) => { x.main = x.main.filter((_, i) => !e.dons[k].includes(i)); }); e.recu = paquets.map((_, k) => paquets[offrant(e, k)]);
-  e.j.forEach((x, k) => x.main.push(...e.recu[k])); e.phase = null; e.dons = null; return true;
+  e.j.forEach((x, k) => x.main.push(...e.recu[k])); e.phase = null; e.dons = null; if (e.mode === 'ensemble') ouvrirPlans(e); return true;
 }
 
 // --- plateau
@@ -108,14 +143,15 @@ export function occupant(e, g) {
 // Tous les trajets d'un pion pour un nombre de cases (négatif = recule). Devant son couloir, il y en a parfois deux : rentrer ou continuer, en avançant comme en reculant.
 function trajets(e, q, b, cases, blocages) {
   const L = e.L, moi = e.j[q].billes, sens = Math.sign(cases), n = Math.abs(cases), out = []; if (moi[b] < 0 || (sens < 0 && moi[b] > L)) return out;
-  const suivants = p => p > L ? [p + 1] : sens < 0 ? [p - 1 < 1 ? p - 1 + L : p - 1, ...(p === L && R.rentrerEnReculant ? [L + 1] : [])] : p === L ? (R.plusieursTours ? [L + 1, 1] : [L + 1]) : [p + 1];
+  const pas = p => { let g = globale(e, q, p); do g = (g + sens + L) % L; while (e.tombes.includes(g)); return relative(e, q, g); }; // dans un plateau troué, on saute par-dessus le vide
+  const suivants = p => e.mode === 'chute' ? [pas(p)] : p > L ? [p + 1] : sens < 0 ? [p - 1 < 1 ? p - 1 + L : p - 1, ...(p === L && R.rentrerEnReculant ? [L + 1] : [])] : p === L ? (R.plusieursTours ? [L + 1, 1] : [L + 1]) : [p + 1];
   (function aller(p, k, chemin) {
     for (const s of suivants(p)) {
       let prise = null;
       if (s > L) { if (s > L + R.billes || (moi.includes(s) && !(k < n && e.evt === 'saute'))) continue; } else {
         const o = occupant(e, globale(e, q, s));
         if (o && !(o.j === q && o.b === b)) {
-          const pieu = estPieu(e, o.j, o.b), a = o.j === q, passe = k < n && !pieu && (e.evt === 'saute' || (a ? R.passerSesBilles : R.passerLesAutres));
+          const pieu = estPieu(e, o.j, o.b), a = o.j === q, passe = k < n && !pieu && (e.evt === 'saute' || e.mode === 'chute' || (a ? R.passerSesBilles : R.passerLesAutres));
           if (k === n && !pieu && !a) prise = o; else if (!passe) { blocages?.push({ ...o, pieu }); continue; }
         }
       }
@@ -140,7 +176,7 @@ function partager(e, j, reste, parts, out, blocages) {
 // blocages (facultatif) reçoit les pions qui empêchent un coup
 export function coups(e, j, carte, blocages) {
   const d = R.cartes[carte.r], out = [], L = e.L, q = proprio(e, j), moi = e.j[q].billes;
-  if (d.sort) { const b = moi.indexOf(-1), o = occupant(e, globale(e, q, 0)); if (b >= 0 && (!o || (o.j !== q && !estPieu(e, o.j, o.b)))) out.push({ type: 'sort', parts: [{ q, b, n: 0, chemin: [0], prise: o }] }); }
+  if (d.sort && e.mode !== 'chute') { const b = moi.indexOf(-1), o = occupant(e, globale(e, q, 0)); if (b >= 0 && (!o || (o.j !== q && !estPieu(e, o.j, o.b)))) out.push({ type: 'sort', parts: [{ q, b, n: 0, chemin: [0], prise: o }] }); }
   if (d.partage) partager(e, j, d.avance, [], out, blocages);
   else if (d.avance) moi.forEach((_, b) => { for (const t of trajets(e, q, b, d.avance * facteur(e), blocages)) out.push({ type: 'avance', parts: [{ q, b, n: d.avance * facteur(e), ...t }] }); });
   // Le pion d'un autre : jamais un pieu, et jamais rentrer celui d'un adversaire dans son couloir
@@ -156,7 +192,7 @@ export function coups(e, j, carte, blocages) {
 export function analyser(e, j) {
   const bl = [], possibles = e.j[j].main.map(c => coups(e, j, c, bl)), aucun = possibles.every(l => !l.length);
   const pieu = bl.find(b => b.pieu), par = aucun ? pieu || bl[0] || null : null;
-  return { possibles, aucun, par, jette: aucun ? (pieu ? R.bloqueParPieu : R.bloqueSansPieu) : null };
+  return { possibles, aucun, par, jette: aucun ? (e.mode === 'chute' || e.mode === 'ensemble' ? 'une' : pieu ? R.bloqueParPieu : R.bloqueSansPieu) : null };
 }
 // Déplace les pions d'un coup déjà validé, sans toucher aux cartes
 export function bouger(e, j, c) {
@@ -165,7 +201,7 @@ export function bouger(e, j, c) {
   for (const a of c.parts) poser(e, a);
 }
 // Compte ce qui servira au résumé et au classement. prises[a][b] = nombre de pions de b mangés par a
-export const bilanVide = n => ({ prises: Array.from({ length: n }, () => Array(n).fill(0)), ...Object.fromEntries(['cases', 'sorties', 'jetees', 'echanges', 'pieges'].map(k => [k, Array(n).fill(0)])) });
+export const bilanVide = n => ({ prises: Array.from({ length: n }, () => Array(n).fill(0)), ...Object.fromEntries(['cases', 'sorties', 'jetees', 'echanges', 'pieges', 'chutes', 'rates'].map(k => [k, Array(n).fill(0)])) });
 function compter(e, j, posees, c) {
   const b = e.bilan ??= bilanVide(e.n); if (!c) { b.jetees[j] += posees.length; return; } if (c.type === 'echange') { b.echanges[j]++; return; }
   for (const a of c.parts) { if (c.type === 'sort') b.sorties[j]++; else b.cases[j] += Math.abs(a.n); for (const x of [a.prise, a.effet?.prise]) if (x && x.j !== j) b.prises[j][x.j]++; if (a.effet && b.pieges) b.pieges[j]++; }
@@ -173,20 +209,28 @@ function compter(e, j, posees, c) {
 // c = coup choisi, ou null pour jeter la carte i ; i = 'toutes' jette toute la main. Renvoie les cartes posées.
 export function jouer(e, j, i, c) {
   const moi = e.j[j], posees = i === 'toutes' ? moi.main.splice(0) : moi.main.splice(i, 1);
-  compter(e, j, posees, c); if (c) { bouger(e, j, c); if (gagne(e, j)) e.gagnant = j; }
+  compter(e, j, posees, c); if (c) { bouger(e, j, c); if (gagne(e, j)) e.gagnant = e.mode === 'chute' ? survivant(e) : j; }
+  if (e.mode === 'chute') e.j.forEach((x, k) => { if (!enVie(e, k) && !(e.equipe && enVie(e, partenaire(e, k)))) x.main = []; }); // éliminé : il ne joue plus
   const bis = e.bis === j && e.gagnant < 0 && moi.main.length > 0; e.bis = -1; if (bis) { e.tour = j; return posees; }
   e.tour = (j + 1) % e.n;
-  if (e.gagnant < 0) { if (e.j.every(x => !x.main.length)) distribuer(e); while (!e.j[e.tour].main.length) e.tour = (e.tour + 1) % e.n; }
+  if (e.gagnant < 0) { if (e.j.every(x => !x.main.length)) distribuer(e); while (e.gagnant < 0 && !e.j[e.tour].main.length) e.tour = (e.tour + 1) % e.n; }
   return posees;
 }
 
 // --- joueurs automatiques
+// Tout s'effondre : vaut plus si mes pions sont vivants, à l'abri des chutes et loin devant les autres, et moins si les autres vont bien
+function risque(e, j, cartes) {
+  const ami = partenaire(e, j), P = e.j.flatMap((x, a) => x.billes.flatMap(p => p >= 0 ? [{ a, g: globale(e, a, p) }] : [])), nous = a => a === j || a === ami, D = []; for (let g = 0; g < e.L; g++) if (!e.tombes.includes(g)) D.push(g); const rang = new Map(D.map((g, i) => [g, i])); let s = 0;
+  for (const { a, g } of P) { const sol = e.tremble.includes(g) ? (nous(a) ? (cartes ? 15 : 27) : 11) : 0; s += nous(a) ? 32 - sol : -24 + sol; if (nous(a)) for (const y of P) if (!nous(y.a)) { const d = (rang.get(g) - rang.get(y.g) + D.length) % D.length; if (d > 0 && d < 14) s -= 1.1; } }
+  return s;
+}
 export function choisir(e, j) { // note chaque coup et prend le meilleur
   const a = analyser(e, j), ami = partenaire(e, j); let m = null;
   if (a.aucun) {
     if (a.jette === 'toutes') return { i: 'toutes', c: null, par: a.par };
     const v = e.j[j].main.map((x, i) => ({ i, s: (R.cartes[x.r].sort ? 50 : 0) + (R.cartes[x.r].echange ? 20 : 0) + Math.random() })).sort((x, y) => x.s - y.s); return { i: v[0].i, c: null, par: a.par };
   }
+  if (e.mode === 'chute') { a.possibles.forEach((l, i) => l.forEach(c => { const x = copie(e); bouger(x, j, c); const s = risque(x, j, e.j[j].main.length - 1) + Math.random() * 3; if (!m || s > m.s) m = { s, i, c }; })); return m; }
   const poids = k => k === j ? 1 : k === ami ? .8 : -.5;
   a.possibles.forEach((l, i) => l.forEach(c => {
     let s = Math.random() * 4;
