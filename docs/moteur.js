@@ -2,7 +2,7 @@
 // -1 = réserve ; 0 = trou de sortie, au départ ; 1..L-1 = piste ; L = même trou, après un tour ; L+1..L+4 = couloir d'arrivée.
 // Pieu = un pion dans son propre trou de sortie (0 ou L) : on ne peut ni le prendre, ni le dépasser ; seul son joueur peut l'échanger avec un Valet.
 // Un coup : { type: 'avance' | 'sort', parts: [{ q, b, n, chemin, prise }] } ou { type: 'echange', de, cible, vers, retour }.
-// q = propriétaire du pion déplacé (son partenaire peut le jouer à sa place), b = numéro du pion, n = cases.
+// q = propriétaire du pion déplacé (son partenaire peut le jouer à sa place, et un 5 peut bouger celui de n'importe qui), b = numéro du pion, n = cases.
 import { REGLES as R, FOU } from './regles.js';
 const RANGS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'V', 'D', 'R'], C = R.casesParJoueur;
 
@@ -139,10 +139,12 @@ export function coups(e, j, carte, blocages) {
   if (d.sort) { const b = moi.indexOf(-1), o = occupant(e, globale(e, q, 0)); if (b >= 0 && (!o || (o.j !== q && !estPieu(e, o.j, o.b)))) out.push({ type: 'sort', parts: [{ q, b, n: 0, chemin: [0], prise: o }] }); }
   if (d.partage) partager(e, j, d.avance, [], out, blocages);
   else if (d.avance) moi.forEach((_, b) => { for (const t of trajets(e, q, b, d.avance * facteur(e), blocages)) out.push({ type: 'avance', parts: [{ q, b, n: d.avance * facteur(e), ...t }] }); });
+  // Le pion d'un autre : jamais un pieu, et jamais rentrer celui d'un adversaire dans son couloir
+  if (d.autres) e.j.forEach((x, a) => { if (a !== q) x.billes.forEach((p, b) => { if (p < 0 || p > L || estPieu(e, a, b)) return; for (const t of trajets(e, a, b, d.avance * facteur(e))) if (a === partenaire(e, j) || t.chemin.at(-1) <= L) out.push({ type: 'avance', parts: [{ q: a, b, n: d.avance * facteur(e), ...t }] }); }); });
   if (d.echange) { // tout pion sur la piste, y compris mon pieu, mais jamais le pieu d'un autre
     const P = []; e.j.forEach((x, a) => x.billes.forEach((p, b) => { if (p >= 0 && p <= L && (a === q || !estPieu(e, a, b))) P.push({ j: a, b, g: globale(e, a, p) }); }));
     P.sort((x, y) => (y.j === q) - (x.j === q));
-    P.forEach((x, i) => P.slice(i + 1).forEach(y => { if (x.j !== y.j && (R.valetEntreAdverses || x.j === q)) out.push({ type: 'echange', de: { j: x.j, b: x.b }, cible: { j: y.j, b: y.b }, vers: relative(e, x.j, y.g), retour: relative(e, y.j, x.g) }); }));
+    P.forEach((x, i) => P.slice(i + 1).forEach(y => { if ((x.j !== y.j || R.valetMemeCouleur) && (R.valetEntreAdverses || x.j === q)) out.push({ type: 'echange', de: { j: x.j, b: x.b }, cible: { j: y.j, b: y.b }, vers: relative(e, x.j, y.g), retour: relative(e, y.j, x.g) }); }));
   }
   return out;
 }
@@ -162,7 +164,7 @@ export function bouger(e, j, c) {
 export const bilanVide = n => ({ prises: Array.from({ length: n }, () => Array(n).fill(0)), ...Object.fromEntries(['cases', 'sorties', 'jetees', 'echanges', 'pieges'].map(k => [k, Array(n).fill(0)])) });
 function compter(e, j, posees, c) {
   const b = e.bilan ??= bilanVide(e.n); if (!c) { b.jetees[j] += posees.length; return; } if (c.type === 'echange') { b.echanges[j]++; return; }
-  for (const a of c.parts) { if (c.type === 'sort') b.sorties[j]++; else b.cases[j] += Math.abs(a.n); for (const x of [a.prise, a.effet?.prise]) if (x) b.prises[j][x.j]++; if (a.effet && b.pieges) b.pieges[j]++; }
+  for (const a of c.parts) { if (c.type === 'sort') b.sorties[j]++; else b.cases[j] += Math.abs(a.n); for (const x of [a.prise, a.effet?.prise]) if (x && x.j !== j) b.prises[j][x.j]++; if (a.effet && b.pieges) b.pieges[j]++; }
 }
 // c = coup choisi, ou null pour jeter la carte i ; i = 'toutes' jette toute la main. Renvoie les cartes posées.
 export function jouer(e, j, i, c) {
@@ -186,8 +188,8 @@ export function choisir(e, j) { // note chaque coup et prend le meilleur
     let s = Math.random() * 4;
     if (c.type === 'echange') for (const [x, q] of [[c.de, c.vers], [c.cible, c.retour]]) s += (q - e.j[x.j].billes[x.b]) * .6 * poids(x.j);
     else for (const x of c.parts) {
-      const p = e.j[x.q].billes[x.b], q = arrivee(x), y = x.effet?.prise; if (x.effet) s += { trappe: -30, bouclier: 12 }[x.effet.t] || 0; if (y) s += y.j === ami ? -70 : 25;
-      s += c.type === 'sort' ? 45 : (q - p) * .5; if (x.prise) s += x.prise.j === ami ? -70 : 25 + Math.max(0, e.j[x.prise.j].billes[x.prise.b]) * .4; if (q > e.L && p <= e.L) s += 50;
+      const p = e.j[x.q].billes[x.b], q = arrivee(x), y = x.effet?.prise, w = x.q === proprio(e, j) ? 1 : poids(x.q), perte = o => o.j === ami || o.j === j; if (x.effet) s += ({ trappe: -30, bouclier: 12 }[x.effet.t] || 0) * w; if (y) s += perte(y) ? -70 : 25;
+      s += c.type === 'sort' ? 45 : w < 0 ? Math.min(6, (q - p) * .5 * w) : (q - p) * .5 * w; if (x.prise) s += perte(x.prise) ? -70 : 25 + Math.max(0, e.j[x.prise.j].billes[x.prise.b]) * .4; if (q > e.L && p <= e.L) s += 50;
     }
     if (c.parts && c.type === 'avance' && (c.reste || c.parts.some(x => arrivee(x) > e.L)) && gagne(c.parts.reduce(poser, copie(e)), j)) s += 1000;
     if (!m || s > m.s) m = { s, i, c };

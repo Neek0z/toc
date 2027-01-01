@@ -3,7 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 // supabase/functions/toc/regles.js
-var VERSION = 7;
+var VERSION = 8;
 var REGLES = {
   casesParJoueur: 16,
   // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
@@ -35,16 +35,19 @@ var REGLES = {
   // si une partie du 7 suffit à gagner, le reste est perdu
   valetEntreAdverses: true,
   // le Valet peut aussi permuter deux pions adverses entre eux
+  valetMemeCouleur: true,
+  // et deux pions de la même couleur, les siens compris
   // Sans coup possible : bloqué par un pieu, on jette une carte par tour ; sinon on jette toute sa main
   bloqueParPieu: "une",
   bloqueSansPieu: "toutes",
-  // sort : fait sortir une bille ; avance : nombre de cases (négatif = recule) ; echange : permute deux pions de la piste, sauf les pieux adverses
+  // sort : fait sortir une bille ; avance : nombre de cases (négatif = recule) ; echange : permute deux pions de la piste, sauf les pieux adverses ;
+  // autres : la carte peut aussi faire bouger le pion d'un autre joueur, sauf un pieu
   cartes: {
     A: { sort: true, avance: 1, aide: "Sort / 1" },
     2: { avance: 2, aide: "+2" },
     3: { avance: 3, aide: "+3" },
     4: { avance: -4, aide: "Recule 4" },
-    5: { avance: 5, aide: "+5" },
+    5: { avance: 5, autres: true, aide: "Au choix" },
     6: { avance: 6, aide: "+6" },
     7: { avance: 7, partage: true, aide: "7 partagé" },
     8: { avance: 8, aide: "+8" },
@@ -325,6 +328,12 @@ function coups(e, j, carte, blocages) {
   else if (d.avance) moi.forEach((_, b) => {
     for (const t of trajets(e, q, b, d.avance * facteur(e), blocages)) out.push({ type: "avance", parts: [{ q, b, n: d.avance * facteur(e), ...t }] });
   });
+  if (d.autres) e.j.forEach((x, a) => {
+    if (a !== q) x.billes.forEach((p, b) => {
+      if (p < 0 || p > L || estPieu(e, a, b)) return;
+      for (const t of trajets(e, a, b, d.avance * facteur(e))) if (a === partenaire(e, j) || t.chemin.at(-1) <= L) out.push({ type: "avance", parts: [{ q: a, b, n: d.avance * facteur(e), ...t }] });
+    });
+  });
   if (d.echange) {
     const P = [];
     e.j.forEach((x, a) => x.billes.forEach((p, b) => {
@@ -332,7 +341,7 @@ function coups(e, j, carte, blocages) {
     }));
     P.sort((x, y) => (y.j === q) - (x.j === q));
     P.forEach((x, i) => P.slice(i + 1).forEach((y) => {
-      if (x.j !== y.j && (REGLES.valetEntreAdverses || x.j === q)) out.push({ type: "echange", de: { j: x.j, b: x.b }, cible: { j: y.j, b: y.b }, vers: relative(e, x.j, y.g), retour: relative(e, y.j, x.g) });
+      if ((x.j !== y.j || REGLES.valetMemeCouleur) && (REGLES.valetEntreAdverses || x.j === q)) out.push({ type: "echange", de: { j: x.j, b: x.b }, cible: { j: y.j, b: y.b }, vers: relative(e, x.j, y.g), retour: relative(e, y.j, x.g) });
     }));
   }
   return out;
@@ -371,7 +380,7 @@ function compter(e, j, posees, c) {
   for (const a of c.parts) {
     if (c.type === "sort") b.sorties[j]++;
     else b.cases[j] += Math.abs(a.n);
-    for (const x of [a.prise, a.effet?.prise]) if (x) b.prises[j][x.j]++;
+    for (const x of [a.prise, a.effet?.prise]) if (x && x.j !== j) b.prises[j][x.j]++;
     if (a.effet && b.pieges) b.pieges[j]++;
   }
 }
@@ -408,11 +417,11 @@ function choisir(e, j) {
     let s = Math.random() * 4;
     if (c.type === "echange") for (const [x, q] of [[c.de, c.vers], [c.cible, c.retour]]) s += (q - e.j[x.j].billes[x.b]) * 0.6 * poids(x.j);
     else for (const x of c.parts) {
-      const p = e.j[x.q].billes[x.b], q = arrivee(x), y = x.effet?.prise;
-      if (x.effet) s += { trappe: -30, bouclier: 12 }[x.effet.t] || 0;
-      if (y) s += y.j === ami ? -70 : 25;
-      s += c.type === "sort" ? 45 : (q - p) * 0.5;
-      if (x.prise) s += x.prise.j === ami ? -70 : 25 + Math.max(0, e.j[x.prise.j].billes[x.prise.b]) * 0.4;
+      const p = e.j[x.q].billes[x.b], q = arrivee(x), y = x.effet?.prise, w = x.q === proprio(e, j) ? 1 : poids(x.q), perte = (o) => o.j === ami || o.j === j;
+      if (x.effet) s += ({ trappe: -30, bouclier: 12 }[x.effet.t] || 0) * w;
+      if (y) s += perte(y) ? -70 : 25;
+      s += c.type === "sort" ? 45 : w < 0 ? Math.min(6, (q - p) * 0.5 * w) : (q - p) * 0.5 * w;
+      if (x.prise) s += perte(x.prise) ? -70 : 25 + Math.max(0, e.j[x.prise.j].billes[x.prise.b]) * 0.4;
       if (q > e.L && p <= e.L) s += 50;
     }
     if (c.parts && c.type === "avance" && (c.reste || c.parts.some((x) => arrivee(x) > e.L)) && gagne(c.parts.reduce(poser, copie(e)), j)) s += 1e3;

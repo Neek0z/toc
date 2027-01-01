@@ -1,5 +1,5 @@
 // Toutes les règles modifiables sont ici. Le moteur lit ce fichier et rien d'autre.
-export const VERSION = 7; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
+export const VERSION = 8; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
 export const REGLES = {
   casesParJoueur: 16,                  // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
   billes: 4,
@@ -17,13 +17,15 @@ export const REGLES = {
   rentrerEnReculant: true,             // en reculant jusqu'à son trou de départ, on peut continuer dans son couloir
   finirAvecSept: true,                 // si une partie du 7 suffit à gagner, le reste est perdu
   valetEntreAdverses: true,            // le Valet peut aussi permuter deux pions adverses entre eux
+  valetMemeCouleur: true,              // et deux pions de la même couleur, les siens compris
   // Sans coup possible : bloqué par un pieu, on jette une carte par tour ; sinon on jette toute sa main
   bloqueParPieu: 'une', bloqueSansPieu: 'toutes',
-  // sort : fait sortir une bille ; avance : nombre de cases (négatif = recule) ; echange : permute deux pions de la piste, sauf les pieux adverses
+  // sort : fait sortir une bille ; avance : nombre de cases (négatif = recule) ; echange : permute deux pions de la piste, sauf les pieux adverses ;
+  // autres : la carte peut aussi faire bouger le pion d'un autre joueur, sauf un pieu
   cartes: {
     A: { sort: true, avance: 1, aide: 'Sort / 1' },
     2: { avance: 2, aide: '+2' }, 3: { avance: 3, aide: '+3' }, 4: { avance: -4, aide: 'Recule 4' },
-    5: { avance: 5, aide: '+5' }, 6: { avance: 6, aide: '+6' }, 7: { avance: 7, partage: true, aide: '7 partagé' },
+    5: { avance: 5, autres: true, aide: 'Au choix' }, 6: { avance: 6, aide: '+6' }, 7: { avance: 7, partage: true, aide: '7 partagé' },
     8: { avance: 8, aide: '+8' }, 9: { avance: 9, aide: '+9' }, 10: { avance: 10, aide: '+10' },
     V: { echange: true, aide: 'Échange' }, D: { avance: 12, aide: '+12' }, R: { sort: true, avance: 13, aide: 'Sort / 13' },
   },

@@ -2,7 +2,7 @@
 import { JOUEURS, REGLES, FOU, FOU_DEPART } from './regles.js';
 import { EDITION } from './version.js';
 import { nouvelleVersion, mettreAJour } from './maj.js';
-import { nouvelle, analyser, jouer, choisir, choisirDon, donner, nbDons, bouger, partenaire, equipePossible, nbDonnes, fouPropre, facteur, portee, receveur, offrant, pouvoirs, pouvoir, choisirPouvoir } from './moteur.js';
+import { nouvelle, analyser, jouer, choisir, choisirDon, donner, nbDons, bouger, partenaire, equipePossible, nbDonnes, fouPropre, facteur, portee, rentre, receveur, offrant, pouvoirs, pouvoir, choisirPouvoir } from './moteur.js';
 import { BIOMES } from './biomes.js';
 import { creerScene, SUITS } from './scene.js';
 import { PIONS, formeValide } from './pions.js';
@@ -86,9 +86,10 @@ function raconter(j, c, carte, posees, par, prise) {
     const fin = (a, b) => toutes && k > 1 ? `${a} ses ${k} cartes`.replace('ses', b) : `${a} ${toutes ? 'sa dernière carte'.replace('sa', b === 'tes' ? 'ta' : 'sa') : 'une carte'}`;
     return annoncer(j, dit(j, `ne peut ${la} et ${fin('jette', 'ses')}`, `ne peux ${la} et ${fin('jettes', 'tes')}`));
   }
-  if (c.type === 'echange') { const { de: a, cible: b } = c; return annoncer(j, a.j === j ? dit(j, `échange sa place avec ${cEst(b.j) ? 'toi' : nomDe(b.j)}`, `échanges ta place avec ${nomDe(b.j)}`) : dit(j, `échange les pions ${cEst(a.j) ? 'à toi' : de(a.j)} et ${cEst(b.j) ? 'à toi' : de(b.j)}`.replace(/(les pions )à toi et (.*)/, 'ton pion avec celui $2').replace(/les pions (.*) et à toi/, 'ton pion avec celui $1'), `échanges les pions ${de(a.j)} et ${de(b.j)}`), true); }
+  if (c.type === 'echange') { const { de: a, cible: b } = c; if (a.j === b.j) return annoncer(j, a.j === j ? dit(j, 'échange deux de ses pions', 'échanges deux de tes pions') : dit(j, cEst(a.j) ? 'échange deux de tes pions' : 'échange deux pions ' + de(a.j), 'échanges deux pions ' + de(a.j)), true); return annoncer(j, a.j === j ? dit(j, `échange sa place avec ${cEst(b.j) ? 'toi' : nomDe(b.j)}`, `échanges ta place avec ${nomDe(b.j)}`) : dit(j, `échange les pions ${cEst(a.j) ? 'à toi' : de(a.j)} et ${cEst(b.j) ? 'à toi' : de(b.j)}`.replace(/(les pions )à toi et (.*)/, 'ton pion avec celui $2').replace(/les pions (.*) et à toi/, 'ton pion avec celui $1'), `échanges les pions ${de(a.j)} et ${de(b.j)}`), true); }
   const P = c.parts, mange = prise ? ` et mange${cEst(j) ? 's' : ''} ${liste([...new Set(P.filter(a => a.prise).map(a => pionDe(a.prise.j)))])}` : '', aide = P[0].q !== j, n = P[0].n, pour = aide ? ` pour ${cEst(P[0].q) ? 'toi' : nomDe(P[0].q)}` : '';
   if (c.type === 'sort') return annoncer(j, dit(j, 'sort un pion', 'sors un pion') + pour + mange, !!prise);
+  if (aide && REGLES.cartes[carte?.r]?.autres && !(P[0].q === partenaire(e, j) && rentre(e, j))) return annoncer(j, dit(j, `fait ${n < 0 ? 'reculer' : 'avancer'} ${pionDe(P[0].q)} de ${Math.abs(n)}`, `fais ${n < 0 ? 'reculer' : 'avancer'} ${pionDe(P[0].q)} de ${Math.abs(n)}`) + mange, true);
   const entre = P.some(a => a.chemin.at(-1) > e.L && a.chemin[0] <= e.L + 1), repart = P.some(a => a.n > 0 && a.chemin.indexOf(1) > 0), texte = c.reste ? ['finit avec son 7', 'finis avec ton 7'] : P.length > 1 ? ['partage son 7', 'partages ton 7'].map(t => t + ' en ' + liste(P.map(a => Math.abs(a.n)))) : [n < 0 ? 'recule de ' + -n : 'avance de ' + n, n < 0 ? 'recules de ' + -n : 'avances de ' + n];
   annoncer(j, dit(j, ...texte) + pour + mange + (entre ? (cEst(j) ? ' et rentres au couloir' : ' et rentre au couloir') : repart ? (cEst(j) ? ' et repars pour un tour' : ' et repart pour un tour') : ''), !!prise);
 }
@@ -201,8 +202,12 @@ function cibles() {
 }
 const total7 = () => 7 * Math.abs(facteur(e)), reste = () => total7() - sel.parts.reduce((t, a) => t + Math.abs(a.n), 0);
 function guider() { // dit quoi faire et propose les bons boutons
-  $('joker').hidden = true; S.montrer(cibles()); const annuler = ['Annuler', () => { const l = sel.l; if (sel.parts.length) S.placer(e); sel = { l, parts: [], pion: null, partage: sel.partage }; guider(); }];
+  $('joker').hidden = true; S.montrer(cibles()); const annuler = ['Annuler', () => { const l = sel.l; if (sel.parts.length) S.placer(e); sel = { ...sel, l, parts: [], pion: null }; guider(); }];
   if (sel.l[0].type === 'echange') return dire(sel.pion ? 'Avec lequel l\'échanger ?' : 'Touche le premier pion à échanger'), boutons(sel.pion ? [annuler] : []);
+  if (!sel.pion && sel.camps?.[1].length) { // le 5 : pour soi ou pour un autre
+    const [miens, autres] = sel.camps, pour = (t, l) => [t, () => { sel.l = l; jouerSon('carte'); guider(); }], chezMoi = sel.l === miens;
+    dire(!miens.length ? "Aucun de tes pions ne peut : touche celui d'un autre" : chezMoi ? 'Touche ton pion' : "Touche le pion d'un autre"); boutons(miens.length ? [pour('Pour moi', miens), pour('Pour un autre', autres)] : []); return [...$('options').children].forEach((b, k) => b.setAttribute('aria-pressed', chezMoi === !k));
+  }
   if (!sel.pion) return dire(sel.partage ? `${total7()} à partager : ${sel.parts.length ? `reste ${reste()}, ` : ''}touche un pion` : sel.l.length === 1 ? 'Touche le pion, ou la carte à nouveau' : 'Touche le pion à jouer'), boutons(sel.parts.length ? [annuler] : []);
   const E = etapes(sel.pion).sort((a, b) => Math.abs(a.n) - Math.abs(b.n)), double = n => E.filter(a => a.n === n).length > 1, nom = a => { const suite = a.chemin.at(-1) > e.L ? 'rentrer' : a.n < 0 ? 'reculer' : 'continuer'; const fin = restants().some(c => c.reste && c.parts.length === sel.parts.length + 1 && meme(c.parts.at(-1), a)); return fin ? Math.abs(a.n) + ' pour finir' : sel.partage ? Math.abs(a.n) + (double(a.n) ? ' ' + suite : '') : suite[0].toUpperCase() + suite.slice(1); };
   dire(sel.partage ? `De combien ? (reste ${reste()})` : E[0].n < 0 ? 'Rentrer au couloir ou continuer à reculer ?' : 'Rentrer au couloir ou refaire un tour ?'); boutons([...E.map(a => [nom(a), () => prendrePart(a), true]), annuler]);
@@ -229,8 +234,9 @@ $('main').addEventListener('click', ev => {
   if (don) { if (don.choix.has(i)) don.choix.delete(i); else { if (don.choix.size >= don.k) don.choix.delete([...don.choix][0]); don.choix.add(i); } jouerSon('carte'); don.dire(); return afficher(); }
   if (!resoudre) return; if (an.aucun) return finir({ i: an.jette === 'toutes' ? 'toutes' : i, c: null });
   const l = an.possibles[i]; if (!l.length) return dire('Cette carte ne permet aucun coup');
-  if (i === choix && l.length === 1) return finir({ i, c: l[0] });
-  if (sel?.parts.length) S.placer(e); choix = i; sel = { l, parts: [], pion: null, partage: !!REGLES.cartes[e.j[moi].main[i].r].partage };
+  if (i === choix && sel && !sel.parts.length && sel.l.length === 1) return finir({ i, c: sel.l[0] });
+  if (sel?.parts.length) S.placer(e); choix = i; const regleCarte = REGLES.cartes[e.j[moi].main[i].r], aMoi = c => c.parts[0].q === moi || (c.parts[0].q === partenaire(e, moi) && rentre(e, moi)), camps = regleCarte.autres ? [l.filter(aMoi), l.filter(c => !aMoi(c))] : null;
+  sel = { l: camps ? camps.find(x => x.length) : l, camps, parts: [], pion: null, partage: !!regleCarte.partage };
   jouerSon('carte'); $('main').querySelectorAll('.carte').forEach((c, k) => c.classList.toggle('choisie', k === i)); guider();
 });
 // --- outil pour compter, utilisable même quand ce n'est pas son tour
