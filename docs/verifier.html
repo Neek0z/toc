@@ -21,7 +21,7 @@ $('go').onclick = async () => {
     const t = await fetch(U + '/rest/v1/toc_parties?select=*', { headers: { apikey: K } }); dire('les parties sont illisibles directement (' + t.status + ')', t.status >= 400);
     await f('reagir', { code, jeton: b.jeton, r: 5 }); await new Promise(o => setTimeout(o, 1500)); dire('une réaction arrive chez les autres', reac?.j === 2 && reac.r === 5);
     let v = (await f('demarrer', { code, jeton: J[0] })).vue; dire('la partie démarre en mode ' + MODE, v?.etat?.mode === MODE && v.etat.phase === (MODE === 'chute' ? null : 'echange')); const visible = v.etat.evt === 'table'; dire(visible ? 'événement Cartes sur table : toutes les mains sont visibles' : 'la main des autres reste cachée', v.etat.j.every(x => ('main' in x) === visible));
-    { const t = v.coups.find(c => c.debut)?.tirage?.at(-1); dire('tirage au sort : la plus petite carte distribue', t?.gagnant === v.etat.donneur && v.etat.donne === 1); dire('le joueur après le donneur commence', v.etat.tour === (v.etat.donneur + 1) % 4); }
+    { const t = v.coups.find(c => c.debut)?.tirage?.at(-1); dire('tirage au sort : la plus petite carte distribue', t?.gagnant === v.etat.donneur && v.etat.donne === 1); dire('le joueur après le donneur commence', (v.coups.find(c => c.cartes && c.j >= 0)?.j ?? v.etat.tour) === (v.etat.donneur + 1) % 4); }
     const voir = async j => (await f('etat', { code, jeton: J[j] })).vue, local = v => ({ ...v.etat, j: v.etat.j.map((x, k) => ({ billes: x.billes, abris: x.abris, main: k === v.moi ? v.etat.main : Array(x.cartes).fill({ r: '2', s: 0 }) })) }); let n = 0, dons = 0;
     const caches = new Set();
     while (v.statut === 'jeu' && n < 500) {
