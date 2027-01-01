@@ -46,3 +46,6 @@ grant select, insert, update, delete on public.toc_groupes, public.toc_resultats
 -- Mode « Toc fou » : réglages de la partie, et résultats comptés dans un classement à part
 alter table public.toc_parties add column if not exists fou jsonb;
 alter table public.toc_resultats add column if not exists fou boolean not null default false;
+
+-- Plateau normal (au moins 4 branches) ou rapide (une branche par joueur) : change quelque chose à 2 ou 3 joueurs seulement
+alter table public.toc_parties add column if not exists grand boolean not null default true;

@@ -8,8 +8,12 @@ const RANGS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'V', 'D', 'R']
 
 export function melanger(t) { for (let i = t.length - 1; i > 0; i--) { const k = Math.random() * (i + 1) | 0; [t[i], t[k]] = [t[k], t[i]]; } return t; }
 export const equipePossible = n => n >= 4 && n % 2 === 0;
-export function nouvelle(n, lancee = false, equipe = false, fou = null) {
-  const L = n * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, fou: fouPropre(fou), evt: null, pieges: [], jokers: Array(n).fill(0), perdus: Array(n).fill(null), bis: -1, j: Array.from({ length: n }, () => ({ billes: Array(R.billes).fill(-1), abris: Array(R.billes).fill(false), main: [] })) };
+// Places autour du plateau. À deux sur un plateau de quatre, on se met face à face ; à trois, une branche reste vide
+export const siege = (n, bras, j) => n === 2 && bras === 4 ? j * 2 : j;
+const entree = (e, j) => siege(e.n, e.L / C, j) * C;
+// grand : plateau normal à 2 ou 3 joueurs (sinon, une branche par joueur)
+export function nouvelle(n, lancee = false, equipe = false, fou = null, grand = false) {
+  const L = (grand ? Math.max(n, R.brasMin) : n) * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, fou: fouPropre(fou), evt: null, pieges: [], jokers: Array(n).fill(0), perdus: Array(n).fill(null), bis: -1, j: Array.from({ length: n }, () => ({ billes: Array(R.billes).fill(-1), abris: Array(R.billes).fill(false), main: [] })) };
   if (lancee) for (let j = 0; j < n; j++) {
     e.j[j].billes[0] = 0;
     let p; do p = 3 + Math.random() * (L - 8) | 0; while (globale(e, j, p) % C === 0 || occupant(e, globale(e, j, p)));
@@ -46,7 +50,7 @@ const auHasard = L => L[Math.random() * L.length | 0];
 function evenement(e) { const L = e.fou.evenements.filter(x => x !== e.evt); return L.length && Math.random() < FOU.frequences[e.fou.frequence] ? auHasard(L) : null; }
 function poserPieges(e) { // jamais sur une entrée, ni sous un pion, ni côte à côte ; les portails vont par deux
   const types = e.fou.pieges; if (!types.length) return []; const P = [], libres = melanger(Array.from({ length: e.L }, (_, g) => g).filter(g => g % C && !occupant(e, g)));
-  const prendre = () => { const i = libres.findIndex(g => P.every(x => { const d = Math.abs(x.g - g); return Math.min(d, e.L - d) > 1; })); return i < 0 ? -1 : libres.splice(i, 1)[0]; }, k = Math.max(2, Math.round(e.n * FOU.quantites[e.fou.quantite])), ordre = melanger([...types]);
+  const prendre = () => { const i = libres.findIndex(g => P.every(x => { const d = Math.abs(x.g - g); return Math.min(d, e.L - d) > 1; })); return i < 0 ? -1 : libres.splice(i, 1)[0]; }, k = Math.max(2, Math.round(e.L / C * FOU.quantites[e.fou.quantite])), ordre = melanger([...types]);
   for (let i = 0; i < k; i++) { const t = ordre[i % ordre.length], g = prendre(); if (g < 0) break; if (t !== 'portail') { P.push({ g, t }); continue; } P.push({ g, t }); const h = prendre(); if (h < 0) { P.pop(); break; } P.at(-1).vers = h; P.push({ g: h, t, vers: g }); }
   return P;
 }
@@ -93,8 +97,8 @@ export function donner(e, j, cartes) {
 }
 
 // --- plateau
-export const globale = (e, j, p) => (j * C + p) % e.L;
-const relative = (e, j, g) => ((g - j * C + e.L) % e.L) || e.L;
+export const globale = (e, j, p) => (entree(e, j) + p) % e.L;
+const relative = (e, j, g) => ((g - entree(e, j) + e.L) % e.L) || e.L;
 export const auTrone = (e, p) => p === 0 || (R.pieuEnRevenant && p === e.L); // 0 = vient de sortir ; L = revenu sur son trou de départ
 export const estPieu = (e, j, b) => { const p = e.j[j].billes[b]; return e.evt !== 'fragile' && (auTrone(e, p) || !!e.j[j].abris?.[b]); };
 export function occupant(e, g) {

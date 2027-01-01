@@ -65,6 +65,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
     <div id="biomes" role="group" aria-label="Biome"></div>
     <div class="seg" id="mode" role="group" aria-label="Façon de jouer"><button id="solo">Solo</button><button id="ensemble"></button><button id="distance">En ligne</button></div>
     <div class="rang local"><button class="option" id="duo" aria-pressed="false">Équipes de 2</button><div class="nb"><button id="moins" aria-label="Un joueur de moins">−</button><span id="nb"></span><button id="plus" aria-label="Un joueur de plus">+</button></div></div>
+    <div class="seg local" id="plateau" role="group" aria-label="Taille du plateau" hidden><button data-p="normal">Plateau normal</button><button data-p="rapide">Plateau rapide</button></div>
     <button type="button" class="local lien ouvre-fou" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 18l-1-11 6 5 3-8 3 8 6-5-1 11zM4 21h16"/></svg><span>Toc fou</span></button>
     <div id="equipe" class="local" role="group" aria-label="Prénoms et pions"></div>
     <div class="seg vitesse local" role="group" aria-label="Vitesse du jeu"></div>
@@ -80,6 +81,7 @@ h1,h2{margin:0;font:400 64px/.95 Caprasimo,Georgia,serif}h2{font-size:32px}
       <div class="rang"><div id="le-code" aria-label="Code de la partie"></div><button class="gros" id="inviter">Inviter</button></div>
       <div id="attables" role="group" aria-label="Joueurs présents"></div>
       <div class="rang" id="reglage-hote"><button class="option" id="duo2" aria-pressed="false">Équipes de 2</button><div class="nb"><button id="moins2" aria-label="Un joueur de moins">−</button><span id="nb2"></span><button id="plus2" aria-label="Un joueur de plus">+</button></div></div>
+      <div class="seg" id="plateau2" role="group" aria-label="Taille du plateau" hidden><button data-p="normal">Plateau normal</button><button data-p="rapide">Plateau rapide</button></div>
       <div class="moitie"><button type="button" class="lien ouvre-fou" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 18l-1-11 6 5 3-8 3 8 6-5-1 11zM4 21h16"/></svg><span>Toc fou</span></button><button type="button" class="lien" id="salon-scores"><svg viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3.500 3.500 0 0 0 3.500 3.500M17 6h3v1a3.500 3.500 0 0 1-3.500 3.500M12 14v4M8.500 20h7"/></svg><span></span></button></div>
       <div class="rang"><button class="creux" id="partir">Quitter</button><button class="gros" id="demarrer">Commencer</button></div>
     </div>

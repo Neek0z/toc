@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { JOUEURS, REGLES } from './regles.js';
-import { auTrone } from './moteur.js';
+import { auTrone, siege } from './moteur.js';
 import { TAU, toile } from './outils.js';
 import { BIOMES, REXT, RINT, EP } from './biomes.js';
 import { creerEffets } from './effets.js';
@@ -53,7 +53,7 @@ export function creerScene(canvas) {
     bio = prets[id]; idBio = id; scene.add(bio.decor, bio.cadre); scene.environment = bio.reflets; scene.background.set(bio.fond); scene.fog.color.set(bio.fond); rendu.toneMappingExposure = bio.expo;
     soleil.color.set(bio.soleil[0]); soleil.intensity = bio.soleil[1]; soleil.position.set(...bio.soleil[2]); ciel.intensity = bio.ciel?.[2] || 0; if (bio.ciel) { ciel.color.set(bio.ciel[0]); ciel.groundColor.set(bio.ciel[1]); }
     feux.forEach((l, i) => { const f = bio.lampes?.[i]; l.intensity = f ? f[1] : 0; if (f) { l.color.set(f[0]); l.position.set(...f[2]); l.distance = f[3]; } });
-    fx.vider(); vider(); dos.material = matCarte(null); if (donneurJ >= 0) donneur(donneurJ, 0); if (n) construire(n); ombres();
+    fx.vider(); vider(); dos.material = matCarte(null); if (donneurJ >= 0) donneur(donneurJ, 0); if (n) construire(nj, n); ombres();
   }
 
   // --- repères de jeu : bulle du pieu, secteur du joueur, mains adverses
@@ -62,21 +62,21 @@ export function creerScene(canvas) {
     fragmentShader: 'uniform vec3 c;uniform float t;varying vec3 n,v;varying float h;void main(){float f=pow(1.-abs(dot(n,v)),1.7);float o=.5+.5*sin(h*9.-t*3.);gl_FragColor=vec4(mix(c,vec3(1.),f*.25),(.16+f*1.05)*(.78+.22*o));\n#include <colorspace_fragment>\n}' }));
   const HP = 1.05, piedGeo = new THREE.CylinderGeometry(1.1, 1.3, HP, 28).translate(0, HP / 2, 0), orGeo = new THREE.TorusGeometry(1.52, .24, 10, 40).rotateX(Math.PI / 2).translate(0, .16, 0), noirGeo = new THREE.CylinderGeometry(1.5, 1.5, .16, 36).translate(0, .08, 0), noirMat = new THREE.MeshBasicMaterial({ color: '#0d0a08' }), couronne = (() => { const g = [new THREE.TorusGeometry(.62, .14, 8, 28).rotateX(Math.PI / 2)]; for (let i = 0; i < 6; i++) g.push(new THREE.ConeGeometry(.2, .62, 8).translate(.62 * Math.cos(i * TAU / 6), .34, .62 * Math.sin(i * TAU / 6)), new THREE.SphereGeometry(.13, 8, 6).translate(.62 * Math.cos(i * TAU / 6), .7, .62 * Math.sin(i * TAU / 6))); return g; })(), orMat = new THREE.MeshStandardMaterial({ color: '#ffc93c', metalness: .75, roughness: .25, envMapIntensity: 1.6, emissive: '#ff9d00', emissiveIntensity: .35 });
   let tourJ = -1, secteur = null, comptes = [], cachee = -1, visibles = null; const eventails = [];
-  const angleMain = j => (j + .27) * TAU / n, RM = 6.05; // les mains adverses sont posées sur le bois, à côté du couloir
+  const angleJ = j => siege(nj, n, j) * TAU / n, angleMain = j => angleJ(j) + .27 * TAU / n, RM = 6.05; // les mains adverses sont posées sur le bois, à côté du couloir
   function mains(L = comptes, moi = cachee, cartes = visibles) { // cartes : mains à montrer de face (« Cartes sur table »)
     comptes = [...L]; cachee = moi; visibles = cartes; const c = Math.min(1.3, (Math.PI / n * RM - .4) * .37);
     eventails.forEach((g, j) => { const k = j === moi ? 0 : comptes[j] || 0, face = visibles?.[j]; g.rotation.y = face ? regard : -angleMain(j); g.children.forEach((m, i) => { const d = i - (k - 1) / 2; m.visible = i < k; m.material = face?.[i] ? matTirage(face[i]) : dos.material; m.position.set(d * c * (face ? .88 : .42), (face ? .12 : .03) + i * .012, d * d * c * (face ? 0 : .035)); m.rotation.y = face ? 0 : -d * .12; m.scale.setScalar(c / W * (face ? .94 : 1)); }); }); ombres();
   }
-  function tour(j) { tourJ = j; if (secteur) { secteur.visible = j >= 0; if (j >= 0) { secteur.rotation.y = -j * TAU / n; for (const m of secteur.children) m.material.color.set(JOUEURS[j].c); } } sale(); }
+  function tour(j) { tourJ = j; if (secteur) { secteur.visible = j >= 0; if (j >= 0) { secteur.rotation.y = -angleJ(j); for (const m of secteur.children) m.material.color.set(JOUEURS[j].c); } } sale(); }
 
   // --- plateau
-  let n = 0, L = 0, trou = .24, groupe = null, formes = [], regard = 0; const billes = [], pieux = [];
+  let n = 0, nj = 0, L = 0, trou = .24, groupe = null, formes = [], regard = 0; const billes = [], pieux = [];
   const angle = g => g * TAU / L, pt = (r, a, y = 0) => new THREE.Vector3(-r * Math.sin(a), y, r * Math.cos(a)); // g = trou global, sens horaire
   const pasC = () => Math.min(.86, Math.max(trou * 3.1, .4)), rCouloir = k => RP - Math.max(.8, trou * 3.5) - k * pasC(), aReserve = b => (b - (B - 1) / 2) * trou * 3.1 / RR;
-  const place = (j, b, p) => p < 0 ? pt(RR, j * TAU / n + aReserve(b)) : p > L ? pt(rCouloir(p - L - 1), j * TAU / n) : pt(RP, angle(j * C + p));
-  function construire(nb) {
+  const place = (j, b, p) => p < 0 ? pt(RR, angleJ(j) + aReserve(b)) : p > L ? pt(rCouloir(p - L - 1), angleJ(j)) : pt(RP, angle(siege(nj, n, j) * C + p));
+  function construire(nb, bras = nb) { // nb joueurs autour d'un plateau de « bras » branches
     if (groupe) { scene.remove(groupe); groupe.traverse(o => { if (o.isMesh && o.userData.jetable) { o.geometry.dispose(); [].concat(o.material).forEach(m => { if (m.userData.jetable) { m.map?.dispose(); m.dispose(); } }); } }); }
-    n = nb; L = n * C; mesure.clear(); trou = Math.min(.32, TAU * RP / L * .36); groupe = new THREE.Group(); scene.add(groupe); billes.length = pieux.length = eventails.length = 0;
+    n = bras; nj = nb; L = n * C; mesure.clear(); trou = Math.min(.32, TAU * RP / L * .36); groupe = new THREE.Group(); scene.add(groupe); billes.length = pieux.length = eventails.length = 0;
     const pas = TAU / L, k0 = -Math.floor((C - 1) / 2), a0 = (k0 - .5) * pas, a1 = (k0 + C - .5) * pas, S = new THREE.Shape(); // repère du secteur : (x, -z), couloir au milieu
     const N = Math.max(8, Math.ceil((a1 - a0) * 22)), xy = (r, a) => [-r * Math.sin(a), -r * Math.cos(a)];
     for (let i = 0; i <= N; i++) { const q = xy(REXT, a0 + (a1 - a0) * i / N); i ? S.lineTo(...q) : S.moveTo(...q); }
@@ -91,8 +91,8 @@ export function creerScene(canvas) {
     const f = new THREE.Mesh(new THREE.RingGeometry(RINT, REXT, 96), bio.fondTrou); f.rotation.x = -Math.PI / 2; f.position.y = -trou * 1.15; f.userData.jetable = true; groupe.add(f);
     // filets de couleur
     const T = 2048, c = toile(T), g = c.getContext('2d'), k = T / 20.4;
-    for (let j = 0; j < n; j++) {
-      g.save(); g.translate(T / 2, T / 2); g.rotate(j * TAU / n); g.strokeStyle = g.fillStyle = JOUEURS[j].c; g.lineWidth = Math.max(.06, trou * .3) * k;
+    for (let a = 0; a < n; a++) { // une branche sans joueur reste grise
+      const j = Array.from({ length: nj }, (_, x) => x).find(x => siege(nj, n, x) === a); g.save(); g.translate(T / 2, T / 2); g.rotate(a * TAU / n); g.strokeStyle = g.fillStyle = JOUEURS[j]?.c || '#8f8a80'; g.lineWidth = Math.max(.06, trou * .3) * k;
       const w = trou * 1.62, h0 = rCouloir(0) + pasC() / 2, h1 = rCouloir(B - 1) - pasC() / 2; g.globalAlpha = .2; g.fillRect(-w * k, h1 * k, 2 * w * k, (h0 - h1) * k); g.globalAlpha = 1; g.strokeRect(-w * k, h1 * k, 2 * w * k, (h0 - h1) * k);
       g.lineWidth *= .55; for (let i = 1; i < B; i++) { const y = (h1 + (h0 - h1) * i / B) * k; g.beginPath(); g.moveTo(-w * k, y); g.lineTo(w * k, y); g.stroke(); }
       g.lineWidth = trou * .42 * k; g.beginPath(); g.arc(0, RP * k, trou * 1.26 * k, 0, TAU); g.stroke();
@@ -101,14 +101,14 @@ export function creerScene(canvas) {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const { lum, ...md } = bio.decal;
     const dm = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, ...md, ...(lum ? { emissiveMap: t, emissive: '#fff', emissiveIntensity: lum } : {}) }); dm.userData.jetable = true;
     const d = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 20.4), dm); d.rotation.x = -Math.PI / 2; d.position.y = .003; d.receiveShadow = true; d.userData.jetable = true; groupe.add(d);
-    for (let j = 0; j < n; j++) {
+    for (let j = 0; j < nj; j++) {
       billes.push(Array.from({ length: B }, (_, b) => { const s = figurine(idBio, formeValide(idBio, formes[j]?.[idBio], j), j); s.scale.setScalar(trou * TAILLE); s.rotation.y = regard + Math.sin(b * 5 + j * 3) * .22; groupe.add(s); return s; }));
-      const m = bio.pieu(j); m.scale.setScalar(trou * TAILLE); m.position.copy(place(j, 0, 0)); m.rotation.y = -j * TAU / n; m.visible = false; const bulle = new THREE.Mesh(bulleGeo, bulles[j]); bulle.scale.set(1.95, 3.5, 1.95); bulle.position.y = HP + 1.7; bulle.renderOrder = 4; m.add(bulle); const pied = new THREE.Mesh(piedGeo, new THREE.MeshStandardMaterial({ color: JOUEURS[j].c, roughness: .4, envMapIntensity: .7 })), or = new THREE.Mesh(orGeo, orMat); pied.material.userData.jetable = true; pied.castShadow = or.castShadow = pied.receiveShadow = true; m.add(pied, or, new THREE.Mesh(noirGeo, noirMat)); for (const c of couronne) { const x = new THREE.Mesh(c, orMat); x.position.y = HP + 5; x.scale.setScalar(1.35); m.add(x); } groupe.add(m); pieux.push(m);
+      const m = bio.pieu(j); m.scale.setScalar(trou * TAILLE); m.position.copy(place(j, 0, 0)); m.rotation.y = -angleJ(j); m.visible = false; const bulle = new THREE.Mesh(bulleGeo, bulles[j]); bulle.scale.set(1.95, 3.5, 1.95); bulle.position.y = HP + 1.7; bulle.renderOrder = 4; m.add(bulle); const pied = new THREE.Mesh(piedGeo, new THREE.MeshStandardMaterial({ color: JOUEURS[j].c, roughness: .4, envMapIntensity: .7 })), or = new THREE.Mesh(orGeo, orMat); pied.material.userData.jetable = true; pied.castShadow = or.castShadow = pied.receiveShadow = true; m.add(pied, or, new THREE.Mesh(noirGeo, noirMat)); for (const c of couronne) { const x = new THREE.Mesh(c, orMat); x.position.y = HP + 5; x.scale.setScalar(1.35); m.add(x); } groupe.add(m); pieux.push(m);
       const g = new THREE.Group(); g.position.copy(pt(RM, angleMain(j))); g.rotation.y = -angleMain(j); for (let i = 0; i < 6; i++) { const x = new THREE.Mesh(plan, dos.material); x.castShadow = x.receiveShadow = true; x.visible = false; g.add(x); } groupe.add(g); eventails.push(g);
     }
     secteur = new THREE.Group(); const arc = (a, b, y, o) => { const m = new THREE.Mesh(new THREE.RingGeometry(a, b, 48, 1, -Math.PI / 2 - a1, a1 - a0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, opacity: o })); m.position.y = y; m.userData = { jetable: true, o }; m.material.userData.jetable = true; m.renderOrder = 1; secteur.add(m); };
     arc(RINT + .14, REXT - .16, .006, .24); arc(REXT - .3, REXT + .02, .05, 1); arc(RINT + .1, RINT + .28, .05, 1); groupe.add(secteur); tour(tourJ); mains();
-    repere.scale.setScalar(trou); if (dernier?.n === n) placer(dernier); piegesG = null; pieges(piegesL.every(x => x.g < L) ? piegesL : []); ombres();
+    repere.scale.setScalar(trou); if (dernier?.n === nj && dernier.L === L) placer(dernier); piegesG = null; pieges(piegesL.every(x => x.g < L) ? piegesL : []); ombres();
   }
   let dernier = null; const trone = p => dernier.evt !== 'fragile' && auTrone(dernier, p); // pion à couronner
   const abriter = (j, b, v) => { const m = billes[j][b]; if (v && !m.userData.abri) { const x = m.userData.abri = new THREE.Mesh(bulleGeo, bulles[j]); x.scale.set(1.9, 2.7, 1.9); x.position.y = 1.8; x.renderOrder = 4; m.add(x); } if (m.userData.abri) m.userData.abri.visible = v; };
@@ -125,12 +125,12 @@ export function creerScene(canvas) {
   function poser(j, carte, ms) {
     const m = new THREE.Mesh(plan, matCarte(carte)); m.castShadow = m.receiveShadow = true; centre.add(m); defausse.push(m);
     if (defausse.length > 9) centre.remove(defausse.shift()); defausse.forEach((x, i) => { if (x !== m) x.position.y = yT + i * .012; });
-    const d = j === cachee ? pt(12.5, j * TAU / n + regard, 2.5) : pt(RM, angleMain(j) + regard, EP + .2), f = new THREE.Vector3(1.4 + (Math.random() - .5) * .3, yT + defausse.length * .012, (Math.random() - .5) * .3), r0 = -j * TAU / n - regard, r1 = (Math.random() - .5) * .3, tour = Math.atan2(Math.sin(r0 - r1), Math.cos(r0 - r1));
+    const d = j === cachee ? pt(12.5, angleJ(j) + regard, 2.5) : pt(RM, angleMain(j) + regard, EP + .2), f = new THREE.Vector3(1.4 + (Math.random() - .5) * .3, yT + defausse.length * .012, (Math.random() - .5) * .3), r0 = -angleJ(j) - regard, r1 = (Math.random() - .5) * .3, tour = Math.atan2(Math.sin(r0 - r1), Math.cos(r0 - r1));
     return jeu(ms, t => { m.position.lerpVectors(d, f, t); m.position.y += Math.sin(t * Math.PI) * 1.6; m.rotation.y = r1 + tour * (1 - t); });
   }
 
   // --- tirage au sort et distribution
-  const tirees = [], versMoi = (j, y = .3) => pt(RM, j * TAU / n + regard, y); // dans le repère du centre, qui fait face au joueur
+  const tirees = [], versMoi = (j, y = .3) => pt(RM, angleJ(j) + regard, y); // dans le repère du centre, qui fait face au joueur
   function dessinTirage(c, { ui }) { const k = toile(300, 420), g = k.getContext('2d'); rr(g, 0, 0, 300, 420, 30); g.fillStyle = ui.carte; g.fill(); rr(g, 8, 8, 284, 404, 24); g.lineWidth = 12; g.strokeStyle = ui.bord; g.stroke(); g.fillStyle = c.s === 1 || c.s === 2 ? ui.rouge : ui.noir; g.font = `${c.r === '10' ? 200 : 250}px Caprasimo, Georgia, serif`; g.textAlign = 'center'; g.fillText(c.r, 150, 240); g.save(); g.translate(150, 330); g.scale(5, 5); g.translate(-12, -12); g.fill(new Path2D(SUITS[c.s])); g.restore(); return k; }
   const matTirage = c => cache[idBio + 'T' + c.r + c.s] ??= (() => { const t = new THREE.CanvasTexture(dessinTirage(c, BIOMES[idBio])); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.MeshStandardMaterial({ map: t, alphaTest: .5, roughness: .55, side: THREE.DoubleSide, envMapIntensity: .7, transparent: true }); })();
   function tirer(j, carte, ms = 520) { // une carte quitte le paquet et se retourne devant le joueur
@@ -143,19 +143,19 @@ export function creerScene(canvas) {
     const R = tirees.filter(x => !L || L.includes(x.j)); return Promise.all(R.map(x => { const d = x.m.position.clone(), f = new THREE.Vector3(-1.45, 0, 0), k = x.m.scale.x; tirees.splice(tirees.indexOf(x), 1); return jeu(ms, t => { x.m.position.lerpVectors(d, f, t); x.m.position.y += Math.sin(t * Math.PI); x.m.scale.setScalar(k * (1 - t * .3)); if (t > .5) x.m.material = dos.material; if (t >= 1) centre.remove(x.m); }); }));
   }
   function distribuer(d, k, moi, ms = 950) { // le donneur sert chaque joueur, une carte à la fois
-    const V = [], de = lieuJeton(d).setY(.7), c = Math.min(1.3, (Math.PI / n * RM - .4) * .37) / W; for (let i = 0; i < k; i++) for (let q = 1; q <= n; q++) { const j = (d + q) % n, m = new THREE.Mesh(plan, dos.material), f = j === moi ? pt(12.5, j * TAU / n, 2.2) : pt(RM, angleMain(j), .1 + i * .02); m.visible = false; m.scale.setScalar(c * (j === moi ? 1.5 : 1)); m.rotation.y = -angleMain(j); groupe.add(m); V.push({ m, f, t0: V.length }); }
+    const V = [], de = lieuJeton(d).setY(.7), c = Math.min(1.3, (Math.PI / n * RM - .4) * .37) / W; for (let i = 0; i < k; i++) for (let q = 1; q <= nj; q++) { const j = (d + q) % nj, m = new THREE.Mesh(plan, dos.material), f = j === moi ? pt(12.5, angleJ(j), 2.2) : pt(RM, angleMain(j), .1 + i * .02); m.visible = false; m.scale.setScalar(c * (j === moi ? 1.5 : 1)); m.rotation.y = -angleMain(j); groupe.add(m); V.push({ m, f, t0: V.length }); }
     const N = V.length, vol = 7; return jeu(ms, t => { const u = t * (N + vol); for (const x of V) { const p = Math.min(1, Math.max(0, (u - x.t0) / vol)); x.m.visible = p > 0 && t < 1; x.m.position.lerpVectors(de, x.f, p); x.m.position.y += Math.sin(p * Math.PI) * 1.1; } if (t >= 1) for (const x of V) groupe.remove(x.m); }, t => t);
   }
   // Des cartes passent d'un joueur à l'autre : échange entre partenaires, cadeau, vol. P = [[de, vers], …]
   function passer(P, moi, ms = 700) {
-    const c = Math.min(1.3, (Math.PI / n * RM - .4) * .37) / W, ou = j => j === moi ? pt(12.5, j * TAU / n, 2.2) : pt(RM, angleMain(j), .2), V = P.map(([a, b]) => { const m = new THREE.Mesh(plan, dos.material); m.scale.setScalar(c * 1.25); m.castShadow = true; m.rotation.y = -angleMain(a); groupe.add(m); return { m, d: ou(a), f: ou(b) }; });
+    const c = Math.min(1.3, (Math.PI / n * RM - .4) * .37) / W, ou = j => j === moi ? pt(12.5, angleJ(j), 2.2) : pt(RM, angleMain(j), .2), V = P.map(([a, b]) => { const m = new THREE.Mesh(plan, dos.material); m.scale.setScalar(c * 1.25); m.castShadow = true; m.rotation.y = -angleMain(a); groupe.add(m); return { m, d: ou(a), f: ou(b) }; });
     return jeu(ms, t => { for (const x of V) { x.m.position.lerpVectors(x.d, x.f, t); x.m.position.y += Math.sin(t * Math.PI) * 2.4; if (t >= 1) groupe.remove(x.m); } });
   }
   // Jeton du donneur : un petit paquet posé sur le bois, de l'autre côté de son couloir
   const jeton = new THREE.Group(), jetonBloc = new THREE.Mesh(bloc.geometry, bloc.material), jetonDos = new THREE.Mesh(plan, bloc.material), jetonOr = new THREE.Mesh(new THREE.TorusGeometry(1.95, .13, 8, 44).rotateX(Math.PI / 2).translate(0, .08, 0), orMat); jetonBloc.scale.y = .5; jetonDos.position.y = .507; jetonBloc.castShadow = jetonOr.castShadow = true; jeton.add(jetonBloc, jetonDos, jetonOr); jeton.visible = false; scene.add(jeton);
-  const lieuJeton = d => pt(RM, (d - .27) * TAU / n, .01); let donneurJ = -1;
+  const lieuJeton = d => pt(RM, angleJ(d) - .27 * TAU / n, .01); let donneurJ = -1;
   function donneur(d, ms = 700) { // il glisse vers le nouveau donneur en suivant le plateau
-    const avant = donneurJ; donneurJ = d; jeton.visible = d >= 0; jetonDos.material = dos.material; if (d < 0) return sale(); jeton.scale.setScalar(Math.min(.62, (Math.PI / n * RM - .3) * .24)); const a1 = (d - .27) * TAU / n; let a0 = (avant - .27) * TAU / n; if (a0 > a1) a0 -= TAU;
+    const avant = donneurJ; donneurJ = d; jeton.visible = d >= 0; jetonDos.material = dos.material; if (d < 0) return sale(); jeton.scale.setScalar(Math.min(.62, (Math.PI / n * RM - .3) * .24)); const a1 = angleJ(d) - .27 * TAU / n; let a0 = angleJ(avant) - .27 * TAU / n; if (a0 > a1) a0 -= TAU;
     if (avant < 0 || avant === d) { jeton.position.copy(lieuJeton(d)); jeton.rotation.y = -a1; return ombres(); } return jeu(ms, t => { const a = a0 + (a1 - a0) * t; jeton.position.copy(pt(RM, a, .01 + Math.sin(t * Math.PI) * .8)); jeton.rotation.y = -a; });
   }
 
@@ -190,14 +190,14 @@ export function creerScene(canvas) {
 
   // --- outil pour compter : trous 0..L-1 = piste (sens de marche), puis 4 trous de couloir par joueur
   const mesure = new THREE.Group(), etiq = {}; scene.add(mesure);
-  const lieu = id => id < L ? pt(RP, angle(id)) : pt(rCouloir((id - L) % B), Math.floor((id - L) / B) * TAU / n);
+  const lieu = id => id < L ? pt(RP, angle(id)) : pt(rCouloir((id - L) % B), angleJ(Math.floor((id - L) / B)));
   const pastille = (t, fort) => etiq[t + fort] ??= (() => { const c = toile(128), g = c.getContext('2d'); g.beginPath(); g.arc(64, 64, 58, 0, TAU); g.fillStyle = fort ? '#ffffff' : '#101820'; g.fill(); g.lineWidth = 7; g.strokeStyle = fort ? '#101820' : '#ffffff'; g.stroke(); g.fillStyle = fort ? '#101820' : '#ffffff'; g.font = `700 ${t.length > 2 ? 50 : 66}px Figtree, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 64, 69); const x = new THREE.CanvasTexture(c); x.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: x, depthTest: false, toneMapped: false, fog: false }); })();
   function compter(depart, marques = []) { // marques : { id, t, fort } ; les numéros alternent dedans / dehors pour rester lisibles
     mesure.clear(); if (depart === null) return sale();
     const rond = (id, c, k) => { const m = new THREE.Mesh(anneau, new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, toneMapped: false, fog: false })); m.position.copy(lieu(id)).setY(.1); m.scale.setScalar(trou * k); m.renderOrder = 7; mesure.add(m); }; rond(depart, '#ffd23a', 1.15);
-    marques.forEach(({ id, t, fort }, i) => { if (fort) rond(id, '#ffffff', 1.05); const s = new THREE.Sprite(pastille(t, !!fort)), a = id < L ? angle(id) : Math.floor((id - L) / B) * TAU / n, taille = Math.min(1.25, Math.max(.62, TAU * RP / L * 1.75)) * (fort ? 1.35 : 1), dehors = i % 2 ? 1 : -1; if (id < L) s.position.copy(pt(RP + dehors * (trou + taille * .56), a, .5)); else s.position.copy(lieu(id)).add(pt(0, a)).setY(.9); s.scale.setScalar(taille); s.renderOrder = fort ? 9 : 8; mesure.add(s); }); sale();
+    marques.forEach(({ id, t, fort }, i) => { if (fort) rond(id, '#ffffff', 1.05); const s = new THREE.Sprite(pastille(t, !!fort)), a = id < L ? angle(id) : angleJ(Math.floor((id - L) / B)), taille = Math.min(1.25, Math.max(.62, TAU * RP / L * 1.75)) * (fort ? 1.35 : 1), dehors = i % 2 ? 1 : -1; if (id < L) s.position.copy(pt(RP + dehors * (trou + taille * .56), a, .5)); else s.position.copy(lieu(id)).add(pt(0, a)).setY(.9); s.scale.setScalar(taille); s.renderOrder = fort ? 9 : 8; mesure.add(s); }); sale();
   }
-  function trouProche(x, y, max = 34) { let m = null; const q = canvas.getBoundingClientRect(); for (let id = 0; id < L + n * B; id++) { v.copy(lieu(id)).project(cam); const d = Math.hypot((v.x + 1) / 2 * q.width + q.left - x, (1 - v.y) / 2 * q.height + q.top - y); if (d < max && (!m || d < m.d)) m = { id, d }; } return m ? m.id : null; }
+  function trouProche(x, y, max = 34) { let m = null; const q = canvas.getBoundingClientRect(); for (let id = 0; id < L + nj * B; id++) { v.copy(lieu(id)).project(cam); const d = Math.hypot((v.x + 1) / 2 * q.width + q.left - x, (1 - v.y) / 2 * q.height + q.top - y); if (d < max && (!m || d < m.d)) m = { id, d }; } return m ? m.id : null; }
 
   // --- mouvements et effets
   const effet = (nom, j, b, p) => { if (bio.effets[nom]) bio.effets[nom](fx, place(j, b, p).setY(.12), JOUEURS[j].c); };
@@ -264,11 +264,11 @@ export function creerScene(canvas) {
   // Tourne la table pour mettre le joueur j devant soi ; figurines et cartes lui font face
   function tourner(j, ms = 800) {
     if (!n) return Promise.resolve();
-    const v = -j * TAU / n, d = Math.atan2(Math.sin(v - regard), Math.cos(v - regard)); if (Math.abs(d) < .001) return Promise.resolve(); regard += d; const L0 = billes.flat().map(m => [m, m.rotation.y]), c0 = centre.rotation.y;
+    const v = -angleJ(j), d = Math.atan2(Math.sin(v - regard), Math.cos(v - regard)); if (Math.abs(d) < .001) return Promise.resolve(); regard += d; const L0 = billes.flat().map(m => [m, m.rotation.y]), c0 = centre.rotation.y;
     anime(ms, t => { for (const [m, r] of L0) m.rotation.y = r + d * t; centre.rotation.y = c0 + d * t; }, doux, true); if (visibles) mains(); return cadrer(ms);
   }
   const suivre = (j, b, p, ms) => { const c = place(j, b, p).multiplyScalar(.8), d = cam.position.clone().sub(ctl.target).normalize().multiplyScalar(17); return viser(c.clone().add(d), c, ms * allure); };
   function taille(m) { const L = canvas.clientWidth || innerWidth, H = canvas.clientHeight || innerHeight, tourne = w !== L || Math.abs(hh - H) > 120; marges = m || marges; w = L; hh = H; /* la taille réelle du dessin : sinon l'image s'étire et le plateau devient ovale */ ratio = Math.min(devicePixelRatio, frein, Math.max(1, Math.sqrt(6e6 / (w * hh)))); rendu.setPixelRatio(ratio); rendu.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); if (n && (!libre || tourne)) cadrer(0); sale(); }
   ctl.addEventListener('start', () => { libre = true; ctl.autoRotate = false; }); requestAnimationFrame(boucle);
-  return { passer, pieges, teleporter, tomber, abriter, onde: (j, b, p, c) => fx.onde(place(j, b, p).setY(.12), c, 2.6, 600), tirer, garderTirees, elire, ranger, distribuer, donneur, plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
+  return { passer, pieges, teleporter, tomber, abriter, onde: (j, b, p, c) => fx.onde(place(j, b, p).setY(.12), c, 2.6, 600), tirer, garderTirees, elire, ranger, distribuer, donneur, plonger, remonter, lenteur: k => { lenteur = k; }, compter, trouProche, apercu, tourner, tour, mains, habiller: f => { formes = f; if (n) construire(nj, n); }, choisirBiome, construire, placer, poser, pioche, vider, montrer, ecran, sauts, vol, effet, victoire: () => bio.effets.victoire(fx), cadrer, suivre, taille, vitesse: k => { allure = k; }, mode: a => { accueil = a; }, vue: x => { dessus = x; return cadrer(); } };
 }

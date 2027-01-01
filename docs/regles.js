@@ -1,7 +1,8 @@
 // Toutes les règles modifiables sont ici. Le moteur lit ce fichier et rien d'autre.
-export const VERSION = 8; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
+export const VERSION = 9; // à augmenter quand les règles changent : le serveur demande alors aux téléphones de se recharger
 export const REGLES = {
   casesParJoueur: 16,                  // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
+  brasMin: 4,                          // plateau « normal » : jamais moins de 4 branches, même à 2 ou 3 joueurs (places vides). Plateau « rapide » : une branche par joueur
   billes: 4,
   departLance: false,                  // true : chacun commence avec deux pions déjà sortis
   // Tirage au début : la plus petite carte distribue en premier (l'As vaut 1 ; à égalité, on retire).

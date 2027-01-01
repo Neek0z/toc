@@ -3,10 +3,12 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 // supabase/functions/toc/regles.js
-var VERSION = 8;
+var VERSION = 9;
 var REGLES = {
   casesParJoueur: 16,
   // pas d'une entrée à la suivante : 1 + Dame (12) = le -4 du joueur suivant
+  brasMin: 4,
+  // plateau « normal » : jamais moins de 4 branches, même à 2 ou 3 joueurs (places vides). Plateau « rapide » : une branche par joueur
   billes: 4,
   departLance: false,
   // true : chacun commence avec deux pions déjà sortis
@@ -92,8 +94,10 @@ function melanger(t) {
   return t;
 }
 var equipePossible = (n) => n >= 4 && n % 2 === 0;
-function nouvelle(n, lancee = false, equipe = false, fou = null) {
-  const L = n * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, fou: fouPropre(fou), evt: null, pieges: [], jokers: Array(n).fill(0), perdus: Array(n).fill(null), bis: -1, j: Array.from({ length: n }, () => ({ billes: Array(REGLES.billes).fill(-1), abris: Array(REGLES.billes).fill(false), main: [] })) };
+var siege = (n, bras, j) => n === 2 && bras === 4 ? j * 2 : j;
+var entree = (e, j) => siege(e.n, e.L / C, j) * C;
+function nouvelle(n, lancee = false, equipe = false, fou = null, grand = false) {
+  const L = (grand ? Math.max(n, REGLES.brasMin) : n) * C, e = { v: 3, n, L, tour: 0, manche: 0, pioche: [], donneur: 0, donne: 0, tirage: null, gagnant: -1, equipe: equipe && equipePossible(n), phase: null, dons: null, recu: null, fou: fouPropre(fou), evt: null, pieges: [], jokers: Array(n).fill(0), perdus: Array(n).fill(null), bis: -1, j: Array.from({ length: n }, () => ({ billes: Array(REGLES.billes).fill(-1), abris: Array(REGLES.billes).fill(false), main: [] })) };
   if (lancee) for (let j = 0; j < n; j++) {
     e.j[j].billes[0] = 0;
     let p;
@@ -166,7 +170,7 @@ function poserPieges(e) {
       return Math.min(d, e.L - d) > 1;
     }));
     return i < 0 ? -1 : libres.splice(i, 1)[0];
-  }, k = Math.max(2, Math.round(e.n * FOU.quantites[e.fou.quantite])), ordre = melanger([...types]);
+  }, k = Math.max(2, Math.round(e.L / C * FOU.quantites[e.fou.quantite])), ordre = melanger([...types]);
   for (let i = 0; i < k; i++) {
     const t = ordre[i % ordre.length], g = prendre();
     if (g < 0) break;
@@ -250,8 +254,8 @@ function donner(e, j, cartes) {
   e.dons = null;
   return true;
 }
-var globale = (e, j, p) => (j * C + p) % e.L;
-var relative = (e, j, g) => (g - j * C + e.L) % e.L || e.L;
+var globale = (e, j, p) => (entree(e, j) + p) % e.L;
+var relative = (e, j, g) => (g - entree(e, j) + e.L) % e.L || e.L;
 var auTrone = (e, p) => p === 0 || REGLES.pieuEnRevenant && p === e.L;
 var estPieu = (e, j, b) => {
   const p = e.j[j].billes[b];
@@ -538,6 +542,7 @@ function vue(p, moi, depuis = -1) {
     n: p.n,
     equipe: p.equipe,
     fou: p.fou ?? null,
+    grand: p.grand !== false,
     groupe: p.groupe ?? null,
     version: p.version,
     seq: p.seq,
@@ -590,7 +595,7 @@ function commencer(p) {
     delete s.absent;
     if (!s.nom) s.nom = libres.shift() ?? "Auto " + (j + 1);
   });
-  p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, p.fou);
+  p.etat = nouvelle(p.n, REGLES.departLance, p.equipe, p.fou, p.grand !== false);
   p.etat.qui = p.sieges.map((s) => s.cle ? s.nom : null);
   p.coups = [{ s: ++p.seq, debut: true, tirage: p.etat.tirage, donneur: p.etat.donneur, num: p.etat.donne, evt: p.etat.evt, pieges: p.etat.pieges, billes: p.etat.j.map((x) => [...x.billes]), donne: Math.max(...p.etat.j.map((x) => x.main.length)) }];
   p.statut = "jeu";
@@ -643,7 +648,7 @@ async function modifier(code, f) {
     const p = await lire(code), avant = p.version, statut = p.statut;
     if (await f(p) === false) return p;
     p.version++;
-    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: (/* @__PURE__ */ new Date()).toISOString() }).eq("code", p.code).eq("version", avant).select("code");
+    const { data, error } = await table().update({ statut: p.statut, n: p.n, equipe: p.equipe, fou: p.fou ?? null, grand: p.grand !== false, groupe: p.groupe ?? null, sieges: p.sieges, etat: p.etat, coups: p.coups, seq: p.seq, version: p.version, maj: (/* @__PURE__ */ new Date()).toISOString() }).eq("code", p.code).eq("version", avant).select("code");
     if (error) throw error;
     if (data.length) {
       if (statut === "jeu" && p.statut === "fini") await enregistrer(p);
@@ -688,7 +693,7 @@ async function traiter(d) {
       const sieges = Array.from({ length: n }, vide);
       sieges[0] = { nom, formes: formesPropres(d.formes), cle: await empreinte(jeton), hote: true };
       for (let k = 0; k < 8; k++) {
-        const code = tirer2(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: fouPropre(d.fou) }).select().single();
+        const code = tirer2(5), { data, error } = await table().insert({ code, n, sieges, groupe, fou: fouPropre(d.fou), grand: d.grand !== false }).select().single();
         if (!error) return { jeton, vue: vue(data, 0) };
         if (error.code !== "23505") throw error;
       }
@@ -743,6 +748,13 @@ async function traiter(d) {
         dansSalon(p);
         p.fou = fouPropre(d.fou);
       });
+    case "plateau":
+      return agir((p, j) => {
+        hoteSeul(p, j);
+        dansSalon(p);
+        p.grand = !!d.grand;
+      });
+    // compte seulement à 2 ou 3 joueurs
     case "grouper": {
       const g = d.groupe ? await lireGroupe(d.groupe) : null;
       return agir((p, j) => {
